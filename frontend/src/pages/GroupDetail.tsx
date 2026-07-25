@@ -39,11 +39,16 @@ export default function GroupDetail() {
   const refetchAll = () => ["members", "expenses", "gbalances"].forEach((k) => qc.invalidateQueries({ queryKey: [k, gid] }));
 
   const memberIds = members.data?.map((m) => m.userId) ?? [];
-  const { byId } = useUsers([...memberIds, ...(expenses.data?.map((e) => e.paidByUserId) ?? [])]);
+  const { byId } = useUsers(memberIds);
+  // Expenses now identify people by username; map it back to a member's display name (or show the handle).
+  const nameOfUsername = (username: string) => {
+    const m = members.data?.find((x) => x.username === username);
+    return m ? displayName(byId, m.userId, user!.id) : username;
+  };
 
   const [newMember, setNewMember] = useState("");
   const addMember = useMutation({
-    mutationFn: () => api("POST", `/groups/${gid}/members`, { userId: Number(newMember) }),
+    mutationFn: () => api("POST", `/groups/${gid}/members`, { username: newMember.trim() }),
     onSuccess: () => { setNewMember(""); refetchAll(); },
     onError: (e) => alert(e instanceof Error ? e.message : "Failed"),
   });
@@ -115,7 +120,7 @@ export default function GroupDetail() {
                       <div className="flex-1">
                         <p className="font-medium text-slate-50">{e.description}</p>
                         <p className="text-xs text-slate-500">
-                          Paid by {displayName(byId, e.paidByUserId, user!.id)} · {e.splitType.toLowerCase()}
+                          Paid by {nameOfUsername(e.paidBy)} · {e.splitType.toLowerCase()}
                         </p>
                       </div>
                       <span className="font-semibold text-slate-50">{money(e.amount, e.currency)}</span>
@@ -164,7 +169,7 @@ export default function GroupDetail() {
             ))}
           </ul>
           <div className="flex gap-2">
-            <input value={newMember} onChange={(e) => setNewMember(e.target.value)} placeholder="Invite by user id"
+            <input value={newMember} onChange={(e) => setNewMember(e.target.value)} placeholder="Invite by username"
               className="flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-slate-50 outline-none placeholder:text-slate-500 focus:border-indigo-400" />
             <Button variant="ghost" onClick={() => newMember && addMember.mutate()}>Add</Button>
           </div>
@@ -177,24 +182,25 @@ export default function GroupDetail() {
 function AddExpense({ gid, members, meId, byId, onAdded }: {
   gid: number; members: Member[]; meId: number; byId: ReturnType<typeof useUsers>["byId"]; onAdded: () => void;
 }) {
+  const meUsername = members.find((m) => m.userId === meId)?.username ?? members[0]?.username ?? "";
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("GENERAL");
   const [amount, setAmount] = useState("");
-  const [paidBy, setPaidBy] = useState(meId);
+  const [paidBy, setPaidBy] = useState(meUsername);
   const [splitType, setSplitType] = useState<SplitType>("EQUAL");
-  const [selected, setSelected] = useState<Record<number, boolean>>({});
-  const [values, setValues] = useState<Record<number, string>>({});
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [values, setValues] = useState<Record<string, string>>({});
 
-  const chosen = members.filter((m) => selected[m.userId]);
+  const chosen = members.filter((m) => selected[m.username]);
   const input = "rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-50 outline-none placeholder:text-slate-500 focus:border-indigo-400";
 
   const add = useMutation({
     mutationFn: () => {
-      const participants: Record<number, number> = {};
-      chosen.forEach((m) => { participants[m.userId] = splitType === "EQUAL" ? 0 : Number(values[m.userId] || 0); });
+      const participants: Record<string, number> = {};
+      chosen.forEach((m) => { participants[m.username] = splitType === "EQUAL" ? 0 : Number(values[m.username] || 0); });
       return api("POST", `/groups/${gid}/expenses`, {
         description, category, amount: Number(amount), currency: "INR",
-        paidByUserId: paidBy, splitType, participants,
+        paidBy, splitType, participants,
       });
     },
     onSuccess: () => { setDescription(""); setAmount(""); setSelected({}); setValues({}); onAdded(); },
@@ -208,8 +214,8 @@ function AddExpense({ gid, members, meId, byId, onAdded }: {
         <input className={input} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
         <input className={input} placeholder="Category" value={category} onChange={(e) => setCategory(e.target.value)} />
         <input className={input} type="number" placeholder="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        <select className={input} value={paidBy} onChange={(e) => setPaidBy(Number(e.target.value))}>
-          {members.map((m) => <option key={m.userId} value={m.userId}>Paid by {displayName(byId, m.userId, meId)}</option>)}
+        <select className={input} value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+          {members.map((m) => <option key={m.userId} value={m.username}>Paid by {displayName(byId, m.userId, meId)}</option>)}
         </select>
         <select className={input} value={splitType} onChange={(e) => setSplitType(e.target.value as SplitType)}>
           {SPLIT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -222,12 +228,12 @@ function AddExpense({ gid, members, meId, byId, onAdded }: {
       <div className="flex flex-wrap gap-2">
         {members.map((m) => (
           <label key={m.userId} className="flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-sm text-slate-200">
-            <input type="checkbox" checked={!!selected[m.userId]}
-              onChange={(e) => setSelected({ ...selected, [m.userId]: e.target.checked })} />
+            <input type="checkbox" checked={!!selected[m.username]}
+              onChange={(e) => setSelected({ ...selected, [m.username]: e.target.checked })} />
             {displayName(byId, m.userId, meId)}
-            {splitType !== "EQUAL" && selected[m.userId] && (
+            {splitType !== "EQUAL" && selected[m.username] && (
               <input className="ml-1 w-16 rounded border border-white/10 bg-white/5 px-1 text-slate-50" type="number"
-                value={values[m.userId] || ""} onChange={(e) => setValues({ ...values, [m.userId]: e.target.value })} />
+                value={values[m.username] || ""} onChange={(e) => setValues({ ...values, [m.username]: e.target.value })} />
             )}
           </label>
         ))}

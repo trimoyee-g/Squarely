@@ -6,19 +6,18 @@ import com.squarely.ledger.domain.Settlement;
 import com.squarely.ledger.repo.Repos.LedgerRepository;
 import com.squarely.ledger.repo.Repos.SettlementRepository;
 import com.squarely.ledger.settlement.SettlementStatus;
+import com.squarely.outbox.Outbox;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -29,17 +28,13 @@ class SettlementServiceTest {
 
     @Mock SettlementRepository settlements;
     @Mock LedgerRepository ledger;
-    @Mock KafkaTemplate<String, Object> kafka;
+    @Mock Outbox outbox;
 
     SettlementService service;
 
     @BeforeEach
     void setUp() {
-        service = new SettlementService(settlements, ledger, kafka);
-        // A failed publish is now inspected and logged, so send() must return a future. lenient:
-        // the read-only and rejection paths correctly publish nothing.
-        lenient().when(kafka.send(anyString(), anyString(), any()))
-                .thenReturn(CompletableFuture.completedFuture(null));
+        service = new SettlementService(settlements, ledger, outbox);
     }
 
     /** Settlement from user 1 -> user 2, with a given status and id set. */
@@ -145,7 +140,7 @@ class SettlementServiceTest {
         assertEquals(SettlementStatus.PAYMENT_CLAIMED, v.status());
         assertEquals("UTR123", v.utr());
         assertEquals(1L, v.claimedByUserId());
-        verify(kafka).send(eq("payment.claimed"), eq("1"), any());
+        verify(outbox).append(eq("payment.claimed"), eq("1"), any());
     }
 
     // --- acknowledge ---
@@ -164,7 +159,7 @@ class SettlementServiceTest {
         SettlementView v = service.acknowledge(1L, 2L);
         assertEquals(SettlementStatus.SETTLED, v.status());
         verify(ledger).saveAndFlush(any(LedgerEntry.class));   // settling ledger entry appended
-        verify(kafka).send(eq("payment.acknowledged"), eq("1"), any());
+        verify(outbox).append(eq("payment.acknowledged"), eq("1"), any());
     }
 
     @Test
@@ -228,17 +223,4 @@ class SettlementServiceTest {
         assertEquals(SettlementStatus.SETTLED, views.get(1).status());
     }
 
-    /**
-     * The transition is already committed when the publish runs, so a broker failure must be
-     * logged and swallowed — rethrowing would report a failure for a state change that stuck.
-     */
-    @Test
-    void acknowledgeSurvivesAFailedPublish() {
-        when(settlements.findById(1L)).thenReturn(Optional.of(settlement(1L, SettlementStatus.PAYMENT_CLAIMED)));
-        when(kafka.send(anyString(), anyString(), any()))
-                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
-
-        SettlementView v = service.acknowledge(1L, 2L);
-        assertEquals(SettlementStatus.SETTLED, v.status());
-    }
 }

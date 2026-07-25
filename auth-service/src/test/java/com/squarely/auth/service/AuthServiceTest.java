@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
@@ -33,43 +34,79 @@ class AuthServiceTest {
     @Mock JwtService jwt;
     // Throttle behaviour is LoginThrottleTest's job; here it's a no-op that lets logins past.
     @Mock LoginThrottle throttle;
+    @Mock com.squarely.outbox.Outbox outbox;
 
     AuthService auth;
 
     @BeforeEach
     void setUp() {
-        auth = new AuthService(users, refreshTokens, encoder, jwt, throttle, Duration.ofDays(30));
+        auth = new AuthService(users, refreshTokens, encoder, jwt, throttle, outbox, Duration.ofDays(30));
     }
 
     private static User userWithId(long id, String email, String hash) {
-        User u = new User(email, hash, "Name");
+        User u = new User(email, "handle", hash, "Name");
         ReflectionTestUtils.setField(u, "id", id);
         return u;
     }
 
     @Test
-    void signupRejectsDuplicateEmail() {
-        when(users.existsByEmail("a@b.com")).thenReturn(true);
+    void renamePublishesEventOnChange() {
+        when(users.findById(7L)).thenReturn(Optional.of(userWithId(7L, "a@b.com", "h")));  // current username "handle"
+
+        UserView v = auth.rename(7L, new RenameRequest("newname"));
+
+        assertEquals("newname", v.username());
+        verify(users).saveAndFlush(any());
+        verify(outbox).append(eq("user.renamed"), eq("7"), any());
+    }
+
+    @Test
+    void renameToSameUsernameIsANoOp() {
+        when(users.findById(7L)).thenReturn(Optional.of(userWithId(7L, "a@b.com", "h")));  // current username "handle"
+
+        UserView v = auth.rename(7L, new RenameRequest("handle"));
+
+        assertEquals("handle", v.username());
+        verify(users, never()).saveAndFlush(any());
+        verify(outbox, never()).append(any(), any(), any());
+    }
+
+    @Test
+    void renameToTakenUsernameIsConflict() {
+        when(users.findById(7L)).thenReturn(Optional.of(userWithId(7L, "a@b.com", "h")));
+        when(users.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("dup"));
         var ex = assertThrows(ResponseStatusException.class,
-                () -> auth.signup(new SignupRequest("a@b.com", "password1", "A")));
+                () -> auth.rename(7L, new RenameRequest("taken")));
         assertEquals(409, ex.getStatusCode().value());
-        verify(users, never()).save(any());
+        verify(outbox, never()).append(any(), any(), any());
+    }
+
+    /**
+     * The unique indexes are the only duplicate check — no pre-flight exists(), so a
+     * duplicate reaches us as an integrity violation from the flush, not a lookup.
+     */
+    @Test
+    void signupTurnsDuplicateIntoConflict() {
+        when(users.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate key"));
+        var ex = assertThrows(ResponseStatusException.class,
+                () -> auth.signup(new SignupRequest("a@b.com", "handle", "password1", "A")));
+        assertEquals(409, ex.getStatusCode().value());
+        verify(refreshTokens, never()).save(any());
     }
 
     @Test
     void signupHashesPasswordAndIssuesTokens() {
-        when(users.existsByEmail(any())).thenReturn(false);
         when(encoder.encode("password1")).thenReturn("HASHED");
-        when(users.save(any())).thenReturn(userWithId(1L, "a@b.com", "HASHED"));
+        when(users.saveAndFlush(any())).thenReturn(userWithId(1L, "a@b.com", "HASHED"));
         when(jwt.generateAccessToken(1L, "a@b.com")).thenReturn("access-jwt");
 
-        TokenResponse res = auth.signup(new SignupRequest("a@b.com", "password1", "A"));
+        TokenResponse res = auth.signup(new SignupRequest("a@b.com", "handle", "password1", "A"));
 
         assertEquals("access-jwt", res.accessToken());
         assertNotNull(res.refreshToken());
         // password stored hashed, never raw
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
-        verify(users).save(saved.capture());
+        verify(users).saveAndFlush(saved.capture());
         assertEquals("HASHED", saved.getValue().getPasswordHash());
         // a refresh token row is persisted
         verify(refreshTokens).save(any(RefreshToken.class));

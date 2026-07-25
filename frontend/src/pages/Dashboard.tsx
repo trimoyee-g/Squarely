@@ -37,7 +37,6 @@ export default function Dashboard() {
 
   const otherIds = [
     ...(balances.data?.breakdown.map((d) => (d.fromUserId === user!.id ? d.toUserId : d.fromUserId)) ?? []),
-    ...Object.values(expenseById).map((e) => e.paidByUserId),
     ...Object.values(settlementById).flatMap((s) => [s.fromUserId, s.toUserId]),
   ];
   const { byId } = useUsers(otherIds);
@@ -46,7 +45,7 @@ export default function Dashboard() {
     const who = (id: number) => displayName(byId, id, user!.id);
     if (n.refType === "EXPENSE" && n.refId != null) {
       const e = expenseById[n.refId];
-      if (e) return `${who(e.paidByUserId)} added "${e.description}" · ${money(e.amount, e.currency)}`;
+      if (e) return `${e.paidBy} added "${e.description}" · ${money(e.amount, e.currency)}`;
     }
     if (n.refType === "SETTLEMENT" && n.refId != null) {
       const s = settlementById[n.refId];

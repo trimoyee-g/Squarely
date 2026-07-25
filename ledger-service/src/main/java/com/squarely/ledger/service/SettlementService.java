@@ -1,8 +1,8 @@
 package com.squarely.ledger.service;
 
-import com.squarely.common.events.AfterCommit;
 import com.squarely.common.events.Events;
 import com.squarely.common.events.Topics;
+import com.squarely.outbox.Outbox;
 import com.squarely.ledger.api.Dtos.*;
 import com.squarely.ledger.domain.LedgerEntry;
 import com.squarely.ledger.domain.LedgerEntry.EntryType;
@@ -11,11 +11,8 @@ import com.squarely.ledger.repo.Repos.LedgerRepository;
 import com.squarely.ledger.repo.Repos.SettlementRepository;
 import com.squarely.ledger.settlement.SettlementStateMachine;
 import com.squarely.ledger.settlement.SettlementStateMachine.Action;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -33,20 +30,27 @@ import java.util.List;
 @Service
 public class SettlementService {
 
-    private static final Logger log = LoggerFactory.getLogger(SettlementService.class);
-
     private final SettlementRepository settlements;
     private final LedgerRepository ledger;
-    private final KafkaTemplate<String, Object> kafka;
+    private final Outbox outbox;
 
     public SettlementService(SettlementRepository settlements, LedgerRepository ledger,
-                             KafkaTemplate<String, Object> kafka) {
+                             Outbox outbox) {
         this.settlements = settlements;
         this.ledger = ledger;
-        this.kafka = kafka;
+        this.outbox = outbox;
     }
 
-    @Transactional
+    /**
+     * Deliberately NOT @Transactional. A create is a single-row write, so it needs no outer
+     * transaction — and having one is actively wrong here: when the concurrent-insert race
+     * loses on uq_settlement_idem, Postgres aborts the transaction and Hibernate marks the
+     * session unusable ("don't flush the Session after an exception occurs"), so the recovery
+     * read below cannot run on it. Without the annotation each repository call gets its own
+     * transaction and session, so the loser's failed INSERT dies alone and the replay read
+     * runs on a clean one — which is what lets the losers return the winner's settlement
+     * instead of a 500. Verified by infra/load/settlement-dedup.js.
+     */
     public SettlementView create(CreateSettlementRequest req, String idempotencyKey) {
         if (req.fromUserId().equals(req.toUserId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payer and receiver must differ");
@@ -61,7 +65,7 @@ public class SettlementService {
                     req.amount(), req.currency().toUpperCase(), idempotencyKey));
             return toView(s);
         } catch (DataIntegrityViolationException race) {
-            // Concurrent create with the same key — return the one that won.
+            // Concurrent create with the same key — the other guy won; hand back his row.
             return settlements.findByIdempotencyKey(idempotencyKey).map(this::toView)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Duplicate settlement"));
         }
@@ -134,18 +138,13 @@ public class SettlementService {
     }
 
     /**
-     * Publishes only once the settlement transition is actually committed — an event for a
-     * rolled-back or optimistically-locked-out transition would tell notification-service a
-     * payment was acknowledged when it was not. A send that still fails after the producer's own
-     * retries is logged loudly: see {@link AfterCommit} for the ceiling and the fix.
+     * Writes the event to the outbox in this same transaction, so it commits atomically with the
+     * settlement transition — a rolled-back or optimistically-locked-out transition leaves no event,
+     * and a committed one cannot lose its event to a broker outage. {@link Outbox} / OutboxRelay
+     * handle the actual publish.
      */
     private void publish(String topic, String key, Object event) {
-        AfterCommit.run(() -> kafka.send(topic, key, event).whenComplete((result, ex) -> {
-            if (ex != null) {
-                log.error("LOST EVENT {} key={} — downstream will not see it: {}",
-                        topic, key, event, ex);
-            }
-        }));
+        outbox.append(topic, key, event);
     }
 
     private Settlement load(long id) {

@@ -5,15 +5,19 @@ import java.math.RoundingMode;
 import java.util.*;
 
 /**
- * Turns a split spec into exact per-user owed amounts. All arithmetic is done in
- * integer minor units (cents/paise) so the parts always sum to the total with no
- * rounding drift. Uses the largest-remainder method to spread leftover cents fairly.
+ * Turns a split spec into exact per-user owed amounts. All arithmetic is done
+ * in
+ * integer minor units (cents/paise) so the parts always sum to the total with
+ * no
+ * rounding drift. Uses the largest-remainder method to spread leftover cents
+ * fairly.
  *
- * ponytail: fixed 2 decimal places (paise/cents). Parameterize by currency only if
+ * fixed 2 decimal places (paise/cents). Parameterize by currency only if
  * you ever support 0-dp (JPY) or 3-dp currencies.
  */
 public final class SplitCalculator {
-    private SplitCalculator() {}
+    private SplitCalculator() {
+    }
 
     /**
      * @param amount total expense amount (2dp)
@@ -50,7 +54,8 @@ public final class SplitCalculator {
         long sum = 0;
         for (var e : inputs.entrySet()) {
             long c = toCents(e.getValue());
-            if (c < 0) throw new IllegalArgumentException("Exact amounts cannot be negative");
+            if (c < 0)
+                throw new IllegalArgumentException("Exact amounts cannot be negative");
             result.put(e.getKey(), fromCents(c));
             sum += c;
         }
@@ -60,10 +65,15 @@ public final class SplitCalculator {
         return result;
     }
 
-    /** Largest-remainder allocation of totalCents proportional to positive weights. */
+    /**
+     * Largest-remainder allocation of totalCents proportional to positive weights.
+     */
     private static Map<Long, BigDecimal> allocateByWeights(long totalCents, Map<Long, BigDecimal> weights) {
         BigDecimal totalWeight = weights.values().stream()
-                .peek(w -> { if (w.signum() < 0) throw new IllegalArgumentException("Weights cannot be negative"); })
+                .peek(w -> {
+                    if (w.signum() < 0)
+                        throw new IllegalArgumentException("Weights cannot be negative");
+                })
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (totalWeight.signum() <= 0) {
             throw new IllegalArgumentException("Weights must sum to a positive value");

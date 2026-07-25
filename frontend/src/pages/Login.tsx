@@ -9,6 +9,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [username, setUsername] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -17,7 +18,7 @@ export default function Login() {
     setError(""); setBusy(true);
     try {
       if (mode === "login") await login(email, password);
-      else await signup(email, password, displayName);
+      else await signup(email, username, password, displayName);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally { setBusy(false); }
@@ -31,8 +32,14 @@ export default function Login() {
         <p className="mb-5 text-sm text-slate-400">Split expenses without the screenshots.</p>
         <form onSubmit={submit} className="space-y-3">
           {mode === "signup" && (
-            <input className={input} placeholder="Display name" value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)} required />
+            <>
+              <input className={input} placeholder="Display name" value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)} required />
+              {/* Server lowercases anyway; doing it here keeps the field honest as you type. */}
+              <input className={input} placeholder="Username (a-z 0-9 . _)" value={username}
+                onChange={(e) => setUsername(e.target.value.toLowerCase())}
+                required minLength={3} maxLength={30} pattern="[a-z0-9._]{3,30}" />
+            </>
           )}
           <input className={input} type="email" placeholder="Email" value={email}
             onChange={(e) => setEmail(e.target.value)} required />

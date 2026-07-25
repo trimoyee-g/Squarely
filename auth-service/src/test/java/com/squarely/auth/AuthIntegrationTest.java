@@ -51,9 +51,15 @@ class AuthIntegrationTest {
 
     private String body(Object o) throws Exception { return json.writeValueAsString(o); }
 
+    /** Derives a valid unique handle from the email's local part, so callers stay terse. */
+    private static String handle(String email) {
+        return email.toLowerCase().split("@")[0].replaceAll("[^a-z0-9._]", ".");
+    }
+
     private JsonNode signup(String email) throws Exception {
         var res = mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("email", email, "password", "password1", "displayName", "A"))))
+                        .content(body(Map.of("email", email, "username", handle(email),
+                                "password", "password1", "displayName", "A"))))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return json.readTree(res);
@@ -74,8 +80,59 @@ class AuthIntegrationTest {
     void duplicateSignupReturns409() throws Exception {
         signup("dupe@example.com");
         mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("email", "dupe@example.com", "password", "password1", "displayName", "B"))))
+                        .content(body(Map.of("email", "dupe@example.com", "username", "someone.else",
+                                "password", "password1", "displayName", "B"))))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void usernameIsUniqueCaseInsensitiveAndDisplayNameIsNot() throws Exception {
+        signup("first@example.com");   // handle "first"
+
+        // Same handle in different casing, different email -> taken.
+        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("email", "second@example.com", "username", "FiRsT",
+                                "password", "password1", "displayName", "B"))))
+                .andExpect(status().isConflict());
+
+        // Display name is free-form: both users can be "Priya Ghosh".
+        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("email", "third@example.com", "username", "third",
+                                "password", "password1", "displayName", "Priya Ghosh"))))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("email", "fourth@example.com", "username", "fourth",
+                                "password", "password1", "displayName", "Priya Ghosh"))))
+                .andExpect(status().isCreated());
+
+        assertEquals("first", users.findByEmail("first@example.com").orElseThrow().getUsername());
+    }
+
+    @Test
+    void malformedUsernamesAreRejected() throws Exception {
+        String[] bad = { "has space", "hy-phen", "ab", "e@mail", "a".repeat(31),
+                "123", "1.2._3", "___", "..." };   // last four: no letter anywhere
+        for (int i = 0; i < bad.length; i++) {
+            // Email is always valid here, so a 400 can only be about the username.
+            mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                            .content(body(Map.of("email", "bad" + i + "@example.com", "username", bad[i],
+                                    "password", "password1", "displayName", "X"))))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void emailIsCaseInsensitive() throws Exception {
+        signup("Mixed.Case@Example.com");
+        assertTrue(users.findByEmail("mixed.case@example.com").isPresent());   // stored lowercased
+
+        mvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("email", "MIXED.CASE@example.com", "username", "mixed.case.two",
+                                "password", "password1", "displayName", "B"))))
+                .andExpect(status().isConflict());   // free username, so only the email can conflict
+        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("email", "  MiXeD.CaSe@EXAMPLE.com  ", "password", "password1"))))
+                .andExpect(status().isOk());                                   // login still finds it
     }
 
     @Test
@@ -163,7 +220,7 @@ class AuthIntegrationTest {
     void meRequiresAuthentication() throws Exception {
         mvc.perform(get("/auth/me")).andExpect(status().isUnauthorized());
 
-        User u = users.save(new User("dave@example.com", "$2a$hash", "Dave"));
+        User u = users.save(new User("dave@example.com", "dave", "$2a$hash", "Dave"));
         String token = jwt.generateAccessToken(u.getId(), u.getEmail());
         mvc.perform(get("/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
@@ -172,8 +229,8 @@ class AuthIntegrationTest {
 
     @Test
     void internalUsersResolvesNamesButNeverLeaksEmail() throws Exception {
-        User target = users.save(new User("victim@example.com", "$2a$hash", "Victim"));
-        User caller = users.save(new User("nosy@example.com", "$2a$hash", "Nosy"));
+        User target = users.save(new User("victim@example.com", "victim", "$2a$hash", "Victim"));
+        User caller = users.save(new User("nosy@example.com", "nosy", "$2a$hash", "Nosy"));
         String token = jwt.generateAccessToken(caller.getId(), caller.getEmail());
 
         mvc.perform(get("/auth/internal/users").param("ids", target.getId().toString())
@@ -187,7 +244,7 @@ class AuthIntegrationTest {
 
     @Test
     void internalUsersRejectsOversizedBatch() throws Exception {
-        User caller = users.save(new User("greedy@example.com", "$2a$hash", "Greedy"));
+        User caller = users.save(new User("greedy@example.com", "greedy", "$2a$hash", "Greedy"));
         String token = jwt.generateAccessToken(caller.getId(), caller.getEmail());
         String ids = java.util.stream.LongStream.rangeClosed(1, 101)
                 .mapToObj(Long::toString).collect(java.util.stream.Collectors.joining(","));

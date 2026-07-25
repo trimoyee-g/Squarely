@@ -11,10 +11,8 @@ import java.math.BigDecimal;
 import java.util.*;
 
 /**
- * Derives balances by summing the append-only ledger. Never stores a running balance.
- * ponytail: aggregates in Java over the fetched rows — fine for realistic group sizes.
- * Move to a SQL SUM ... GROUP BY (or a materialized view) only if a ledger grows large
- * enough to matter.
+ * Derives balances by summing the append-only ledger. Never stores a running
+ * balance.
  */
 @Service
 public class BalanceService {
@@ -42,9 +40,9 @@ public class BalanceService {
         // Net per counterparty from this user's perspective.
         Map<Long, BigDecimal> perCounterparty = new HashMap<>();
         for (LedgerEntry e : entries) {
-            if (e.getCreditorId().equals(userId)) {                  // they owe me
+            if (e.getCreditorId().equals(userId)) { // they owe me
                 perCounterparty.merge(e.getDebtorId(), e.getAmount(), BigDecimal::add);
-            } else if (e.getDebtorId().equals(userId)) {             // I owe them
+            } else if (e.getDebtorId().equals(userId)) { // I owe them
                 perCounterparty.merge(e.getCreditorId(), e.getAmount().negate(), BigDecimal::add);
             }
         }
@@ -52,11 +50,12 @@ public class BalanceService {
         BigDecimal owed = BigDecimal.ZERO, receivable = BigDecimal.ZERO;
         for (var e : perCounterparty.entrySet()) {
             int sign = e.getValue().signum();
-            if (sign == 0) continue;
-            if (sign > 0) {                                           // counterparty owes me
+            if (sign == 0)
+                continue;
+            if (sign > 0) { // counterparty owes me
                 receivable = receivable.add(e.getValue());
                 breakdown.add(new PairDebt(e.getKey(), userId, e.getValue()));
-            } else {                                                  // I owe counterparty
+            } else { // I owe counterparty
                 owed = owed.add(e.getValue().negate());
                 breakdown.add(new PairDebt(userId, e.getKey(), e.getValue().negate()));
             }
@@ -64,7 +63,10 @@ public class BalanceService {
         return new UserBalances(userId, owed, receivable, breakdown);
     }
 
-    /** Net position per user: positive = is owed (creditor), negative = owes (debtor). */
+    /**
+     * Net position per user: positive = is owed (creditor), negative = owes
+     * (debtor).
+     */
     private Map<Long, BigDecimal> netByUser(List<LedgerEntry> entries) {
         Map<Long, BigDecimal> net = new LinkedHashMap<>();
         for (LedgerEntry e : entries) {
@@ -75,7 +77,9 @@ public class BalanceService {
         return net;
     }
 
-    /** Raw pairwise "A owes B" list (before simplification), one row per owing pair. */
+    /**
+     * Raw pairwise "A owes B" list (before simplification), one row per owing pair.
+     */
     private List<PairDebt> pairwise(List<LedgerEntry> entries) {
         // directed[a][b] = how much a owes b, netted per unordered pair.
         Map<Long, Map<Long, BigDecimal>> directed = new HashMap<>();
@@ -84,16 +88,18 @@ public class BalanceService {
                     .merge(e.getCreditorId(), e.getAmount(), BigDecimal::add);
         }
         List<PairDebt> result = new ArrayList<>();
-        Set<Long> seen = new HashSet<>();
+        Set<List<Long>> seen = new HashSet<>();
         for (Long a : directed.keySet()) {
             for (Long b : directed.get(a).keySet()) {
-                long pairKey = Math.min(a, b) * 1_000_000L + Math.max(a, b);
-                if (!seen.add(pairKey)) continue;
+                if (!seen.add(List.of(Math.min(a, b), Math.max(a, b))))
+                    continue;
                 BigDecimal aToB = directed.getOrDefault(a, Map.of()).getOrDefault(b, BigDecimal.ZERO);
                 BigDecimal bToA = directed.getOrDefault(b, Map.of()).getOrDefault(a, BigDecimal.ZERO);
                 BigDecimal net = aToB.subtract(bToA);
-                if (net.signum() > 0) result.add(new PairDebt(a, b, net));
-                else if (net.signum() < 0) result.add(new PairDebt(b, a, net.negate()));
+                if (net.signum() > 0)
+                    result.add(new PairDebt(a, b, net));
+                else if (net.signum() < 0)
+                    result.add(new PairDebt(b, a, net.negate()));
             }
         }
         return result;

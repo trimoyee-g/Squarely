@@ -11,7 +11,7 @@ import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.serializer.DelegatingByTypeSerializer;
 import org.springframework.kafka.support.serializer.JsonSerializer;
-import org.springframework.util.backoff.FixedBackOff;
+import org.springframework.util.backoff.ExponentialBackOff;
 
 import java.util.Map;
 
@@ -37,6 +37,11 @@ public class KafkaErrorConfig {
                 properties.buildProducerProperties(null), serializer, serializer);
         var recoverer = new DeadLetterPublishingRecoverer(new KafkaTemplate<>(producerFactory));
 
-        return new DefaultErrorHandler(recoverer, new FixedBackOff(1_000L, 3));
+        // Exponential backoff, same as ledger-service: 1s, 2s, 4s... capped at 30s, giving up
+        // after ~90s. A transient blip retries to success; a poison message still lands on the DLT.
+        var backOff = new ExponentialBackOff(1_000L, 2.0);
+        backOff.setMaxInterval(30_000L);
+        backOff.setMaxElapsedTime(90_000L);
+        return new DefaultErrorHandler(recoverer, backOff);
     }
 }

@@ -40,7 +40,14 @@ CREATE TABLE payment_obligations (
     currency          VARCHAR(3)       NOT NULL,
     description       TEXT          NOT NULL,
     status            TEXT          NOT NULL,
+    -- Cross-references the ledger-service Settlement created when a user settles an
+    -- obligation, so the UI can show live claim/acknowledge/dispute progress inline
+    -- instead of a dead "settled" badge. No FK constraint: settlements live in a
+    -- different service/database, same convention as ledger-service's own
+    -- claimed_by_user_id / acknowledged_by_user_id columns.
+    settlement_id     BIGINT,
     created_at        TIMESTAMPTZ   NOT NULL DEFAULT now(),
     CONSTRAINT uq_obligation_rule_due UNIQUE (recurring_rule_id, due_date)
 );
 CREATE INDEX idx_obligations_status_due ON payment_obligations(status, due_date);
+CREATE INDEX idx_obligations_settlement ON payment_obligations(settlement_id);

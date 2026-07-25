@@ -23,29 +23,73 @@ receiver confirms or disputes it, and only then does the balance clear.
 
 ## Architecture
 
-```
-        React SPA (Vite · TS · Tailwind)  :5173
-                        │
-        gateway-service :8080  ──lb://──►  discovery-service :8761
-        routes · CORS · rate limit          Eureka registry
-                        │                          ▲
-      ┌─────────────┬───┴───────┬─────────────┐    │ every service registers
-      ▼             ▼           ▼             ▼    │
-  auth :8081   group :8082  ledger :8083  notification :8084
-  JWT·BCrypt   expenses     balances      recurring bills
-  refresh      splits       settlements   notifications
-      │             └───────────┼─────────────┘
-      │                    Kafka (KRaft)
-      │        expense.added · payment.claimed/acknowledged/disputed
-      │                         │
-  ────┴─────────────────────────┴────────────────────────────
-        PostgreSQL 16 — one instance, four databases
-             auth · groups · ledger · notify
+```mermaid
+flowchart TD
+    spa["React SPA · Vite · TS · Tailwind<br/>:5173"]
+    gw["gateway-service :8080<br/>routes · CORS · rate limit"]
+    eureka["discovery-service :8761<br/>Eureka registry"]
+
+    auth["auth-service :8081<br/>JWT · BCrypt · refresh"]
+    group["group-service :8082<br/>expenses · splits"]
+    ledger["ledger-service :8083<br/>balances · settlements"]
+    notif["notification-service :8084<br/>recurring bills · notifications"]
+
+    kafka(["Kafka (KRaft)"])
+    pg[("PostgreSQL 16<br/>one instance · 4 DBs<br/>auth · groups · ledger · notify")]
+
+    spa --> gw
+    gw -- "lb://" --> eureka
+    auth & group & ledger & notif -. register .-> eureka
+
+    gw --> auth & group & ledger & notif
+    auth & group & ledger & notif --> pg
+
+    group -- "expense.added" --> kafka
+    auth  -- "user.renamed" --> kafka
+    ledger -- "payment.claimed / acknowledged / disputed" --> kafka
+    kafka --> ledger & notif & group
 ```
 
-Shared `common` module: JWT issue/validate, resource-server security config, Kafka event
-contracts, global exception handler. Redis holds only ephemeral counters: the gateway's rate
-limiter buckets and auth-service's failed-login throttle. Nothing durable lives there.
+Two shared modules, neither deployable: `common` (JWT issue/validate, resource-server
+security config, Kafka event contracts, global exception handler) and `outbox` (transactional
+outbox — producers write events to a local table in the same transaction as the change, a
+poller relays them to Kafka). Redis holds only ephemeral counters: the gateway's rate limiter
+buckets and auth-service's failed-login throttle. Nothing durable lives there.
+
+## Getting Started
+
+**Prerequisites:** Docker + Compose. For local dev outside containers: JDK 17, Maven 3.9+, Node 18+.
+
+**1. Configure secrets.** Copy the template and fill in both values:
+
+```bash
+cp .env.example .env
+# SECURITY_JWT_SECRET must be >= 256 bits (32+ chars):
+openssl rand -base64 48   # paste into SECURITY_JWT_SECRET
+# and set SPRING_DATASOURCE_PASSWORD to any value
+```
+
+**2. Bring up the whole stack** — infra (Postgres, Redis, Kafka), Eureka, gateway, and all four services:
+
+```bash
+docker compose up --build
+```
+
+Services wait on healthchecks, so first boot takes a minute. The gateway is the only public
+entrypoint: `http://localhost:8080`.
+
+**3. Run the frontend** (dev server, proxies every API prefix to the gateway):
+
+```bash
+cd frontend
+npm install
+npm run dev            # http://localhost:5173
+```
+
+**Backend dev loop.** `mvn test` runs every module's suite. To run one service against the
+compose infra, start only the infra containers and point the service at them via the
+`SPRING_DATASOURCE_URL` / `SPRING_KAFKA_BOOTSTRAP_SERVERS` env vars (Kafka's host listener is
+`localhost:29092`, Postgres `localhost:5432`).
 
 ## Services
 
@@ -53,7 +97,7 @@ limiter buckets and auth-service's failed-login throttle. Nothing durable lives 
 | ------------------------ | ---------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | **discovery-service**    | 8761                   | in-memory registry                                        | Eureka server. Everything registers here; the gateway resolves `lb://` through it                                         |
 | **gateway-service**      | 8080                   | stateless                                                 | Single public entrypoint: path-prefix routes, CORS, Redis leaky-bucket rate limit keyed on the JWT subject (IP only for anonymous callers), fail-closed |
-| **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup |
+| **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup, emits `user.renamed` |
 | **group-service**        | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`   | Groups, membership, expenses, split calculation (equal/exact/percent/shares)                                              |
 | **ledger-service**       | 8083 → 8080            | `ledger_entries`, `settlements`                           | Append-only ledger, balance derivation, debt simplification, settlement state machine, idempotency, optimistic locking    |
 | **notification-service** | 8084 → 8080            | `notifications`, `recurring_rules`, `payment_obligations` | Kafka consumers, recurring-bill scheduler, in-app notifications, SSE stream                                               |
@@ -79,9 +123,15 @@ No global state library, no design system — shared primitives in `ui.tsx` cove
 Topics live in `common`'s `Topics`; consumers lock `spring.json.trusted.packages` to
 `com.squarely.common.events`.
 
+Every producer publishes through the `outbox` module: the event is written to a local
+`outbox_entries` table inside the same transaction as the change, and a poller relays it to
+Kafka (at-least-once, dead-letters poison rows). No change is ever durable without its event,
+and none is sent if the transaction rolls back.
+
 | Topic                  | Producer | Consumer(s)          | Purpose                                                          |
 | ---------------------- | -------- | -------------------- | ---------------------------------------------------------------- |
 | `expense.added`        | group    | ledger, notification | Ledger records per-person debt; participants notified            |
+| `user.renamed`         | auth     | group                | Auth is the source of truth for handles; group keeps its denormalized `group_members.username` in step |
 | `payment.claimed`      | ledger   | notification         | Payer says "I've paid" → receiver asked to confirm               |
 | `payment.acknowledged` | ledger   | notification         | Receiver confirms → ledger entry written in the same transaction |
 | `payment.disputed`     | ledger   | notification         | Receiver rejects the claim → payer notified                      |
@@ -94,9 +144,10 @@ Topics live in `common`'s `Topics`; consumers lock `spring.json.trusted.packages
 
 ```
 split/
-├── pom.xml                  # Maven parent — aggregates the 6 modules
+├── pom.xml                  # Maven parent — aggregates common, outbox, and the 6 services
 ├── docker-compose.yml       # Full stack: infra + registry + gateway + services
 ├── common/                  # Shared lib: events/ security/ web/ — not deployable
+├── outbox/                  # Shared lib: transactional outbox (append + relay) — not deployable
 ├── discovery-service/       # :8761 — Eureka (@EnableEurekaServer)
 ├── gateway-service/         # :8080 — routes live in application.yml
 ├── auth-service/            # :8081 — api/ domain/ repo/ service/ + Flyway migrations
@@ -139,6 +190,18 @@ revocation back too, making reuse detection a silent no-op.
 `[debtorId, creditorId]` — order encodes direction, so no "who pays whom" field was needed.
 Settling one creates a **real** settlement via the same `POST /settlements`, then
 cross-references the id back onto the obligation. One settlement lifecycle, not two.
+
+**Events publish through a transactional outbox, not a post-commit hook.** A producer can't
+both commit its change and send its Kafka event atomically — publish after commit and a crash
+in between loses the event; publish before and a rollback sends a phantom. The `outbox` module
+closes the gap: `outbox.append(...)` writes the event to a local table in the *same*
+transaction as the change, and `OutboxRelay` polls that table and relays to Kafka, deleting
+each row once the broker acks. Delivery is at-least-once (a crash between ack and delete
+re-sends), which is fine because every consumer is already idempotent. Poison rows — bad
+payload, or `max-attempts` send failures — are dead-lettered (parked with `failed_at`, kept
+for replay) so one bad row can't wedge the queue. Replicas stay off each other's rows with
+`FOR UPDATE SKIP LOCKED`. Remaining ceiling is sub-second latency; swap the poller for
+Debezium CDC if that ever matters.
 
 **Kafka for cross-service events, direct calls for same-service work.** Recurring due/overdue
 notifications never leave notification-service, so they're a method call — no topic, no

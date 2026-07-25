@@ -24,8 +24,6 @@ public class RefreshToken {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    // All tokens rotated from one login share a familyId, so reuse of any one
-    // can revoke the whole chain.
     @Column(name = "family_id", nullable = false)
     private String familyId;
 

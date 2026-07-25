@@ -6,10 +6,6 @@ spring:
     name: discovery-service
 
 eureka:
-  # ponytail: single standalone registry — it doesn't register with or fetch from a peer,
-  # because there is no peer. Run a second replica with peer-aware defaultZone only when
-  # the registry going down (services keep their cached registry, so this is survivable)
-  # actually stops being acceptable.
   client:
     register-with-eureka: false
     fetch-registry: false

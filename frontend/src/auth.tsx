@@ -6,7 +6,7 @@ interface AuthCtx {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  signup: (email: string, password: string, displayName: string) => Promise<void>;
+  signup: (email: string, username: string, password: string, displayName: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -35,7 +35,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     loading,
     login: (email, password) => authenticate("/auth/login", { email, password }),
-    signup: (email, password, displayName) => authenticate("/auth/signup", { email, password, displayName }),
+    signup: (email, username, password, displayName) =>
+      authenticate("/auth/signup", { email, username, password, displayName }),
     logout: async () => {
       try { await api("POST", "/auth/logout"); } catch { /* ignore */ }
       tokens.clear();

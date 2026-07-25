@@ -10,7 +10,7 @@ import java.time.Instant;
 @Entity
 @Table(name = "users")
 @Getter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)   // JPA needs it; not for app code
+@NoArgsConstructor(access = AccessLevel.PROTECTED) // JPA needs it; not for app code
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -18,6 +18,10 @@ public class User {
 
     @Column(nullable = false, unique = true)
     private String email;
+
+    /** Unique handle, always lowercase. Normalized in Dtos.SignupRequest. */
+    @Column(nullable = false, unique = true)
+    private String username;
 
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
@@ -28,9 +32,14 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
-    public User(String email, String passwordHash, String displayName) {
+    public User(String email, String username, String passwordHash, String displayName) {
         this.email = email;
+        this.username = username;
         this.passwordHash = passwordHash;
         this.displayName = displayName;
+    }
+
+    public void rename(String username) {
+        this.username = username;
     }
 }

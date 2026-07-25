@@ -5,8 +5,12 @@ import com.squarely.auth.domain.RefreshToken;
 import com.squarely.auth.domain.User;
 import com.squarely.auth.repo.RefreshTokenRepository;
 import com.squarely.auth.repo.UserRepository;
+import com.squarely.common.events.Events;
+import com.squarely.common.events.Topics;
 import com.squarely.common.security.JwtService;
+import com.squarely.outbox.Outbox;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -31,33 +35,40 @@ public class AuthService {
     private final PasswordEncoder encoder;
     private final JwtService jwt;
     private final LoginThrottle throttle;
+    private final Outbox outbox;
     private final Duration refreshTtl;
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(UserRepository userRepository, RefreshTokenRepository refreshTokens,
-            PasswordEncoder encoder, JwtService jwt, LoginThrottle throttle,
+            PasswordEncoder encoder, JwtService jwt, LoginThrottle throttle, Outbox outbox,
             @Value("${security.jwt.refresh-ttl:P30D}") Duration refreshTtl) {
         this.userRepository = userRepository;
         this.refreshTokens = refreshTokens;
         this.encoder = encoder;
         this.jwt = jwt;
         this.throttle = throttle;
+        this.outbox = outbox;
         this.refreshTtl = refreshTtl;
     }
 
     @Transactional
     public TokenResponse signup(SignupRequest req) {
-        if (userRepository.existsByEmail(req.email())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
+        User user;
+        try {
+            user = userRepository.saveAndFlush(
+                    new User(req.email(), req.username(), encoder.encode(req.password()), req.displayName()));
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email or username already taken");
         }
-        User user = userRepository.save(new User(req.email(), encoder.encode(req.password()), req.displayName()));
         return issueTokens(user);
     }
 
     @Transactional
     public TokenResponse login(LoginRequest req) {
-        // Before the BCrypt hash, not after: the throttle exists to stop us spending CPU on
-        // an attacker's guesses. Throws 429 while backing off, 503 if Redis is unreachable.
+        // Before the BCrypt hash, not after: the throttle exists to stop us spending
+        // CPU on
+        // an attacker's guesses. Throws 429 while backing off, 503 if Redis is
+        // unreachable.
         throttle.check(req.email());
         User user = userRepository.findByEmail(req.email())
                 .filter(u -> encoder.matches(req.password(), u.getPasswordHash()))
@@ -82,17 +93,7 @@ public class AuthService {
         if (token.getExpiresAt().isBefore(Instant.now()) && !token.isRevoked()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Expired refresh token");
         }
-        // Rotate by claiming the token atomically. 0 rows means someone else already
-        // spent it — a leaked chain, or a racing duplicate refresh. We cannot tell the
-        // two apart, and we choose strict: either way the chain is no longer single-use,
-        // so kill the whole family.
-        //
-        // CLIENT CONTRACT: this means two concurrent refreshes with the same token end
-        // the session outright — the loser's family-revoke also kills the winner's brand
-        // new token. Every client MUST single-flight its refresh (one shared in-flight
-        // request), and MUST NOT blindly retry a refresh whose response was dropped.
-        // ponytail: the alternative is a `revoked_at` grace window that forgives races
-        // within N seconds. Add it if flaky-network logouts show up in the wild.
+
         if (refreshTokens.revokeIfActive(token.getId()) == 0) {
             refreshTokens.revokeAllForFamily(token.getFamilyId());
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token reuse detected");
@@ -110,17 +111,10 @@ public class AuthService {
     @Transactional(readOnly = true)
     public UserView findUser(long userId) {
         return userRepository.findById(userId)
-                .map(u -> new UserView(u.getId(), u.getEmail(), u.getDisplayName()))
+                .map(u -> new UserView(u.getId(), u.getEmail(), u.getUsername(), u.getDisplayName()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    /**
-     * Batch id -> displayName lookup for the SPA (Avatars / "User #123"
-     * resolution).
-     * Any valid token can call it, so it must not leak PII: email is nulled out and
-     * the batch size is capped to blunt enumeration. Callers only render
-     * displayName.
-     */
     @Transactional(readOnly = true)
     public List<UserView> findUsers(List<Long> ids) {
         if (ids.size() > MAX_BATCH) {
@@ -128,9 +122,37 @@ public class AuthService {
         }
         return userRepository.findByIdIn(ids).stream()
                 // null email; name enumeration stays open, add group-scope if names become
-                // sensitive
-                .map(u -> new UserView(u.getId(), null, u.getDisplayName()))
+                // sensitive. Username ships: it's the public handle, that's the whole point.
+                .map(u -> new UserView(u.getId(), null, u.getUsername(), u.getDisplayName()))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserView> findUsersByUsernames(List<String> usernames) {
+        if (usernames.size() > MAX_BATCH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Too many usernames (max " + MAX_BATCH + ")");
+        }
+        return userRepository.findByUsernameIn(usernames).stream()
+                .map(u -> new UserView(u.getId(), null, u.getUsername(), u.getDisplayName()))
+                .toList();
+    }
+
+    /** Change the caller's username and announce it so denormalized copies (e.g. group members) follow. */
+    @Transactional
+    public UserView rename(long userId, RenameRequest req) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (user.getUsername().equals(req.username())) {
+            return new UserView(user.getId(), user.getEmail(), user.getUsername(), user.getDisplayName());
+        }
+        user.rename(req.username());
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already taken");
+        }
+        outbox.append(Topics.USER_RENAMED, Long.toString(userId), new Events.UserRenamed(userId, req.username()));
+        return new UserView(user.getId(), user.getEmail(), user.getUsername(), user.getDisplayName());
     }
 
     private TokenResponse issueTokens(User user) {

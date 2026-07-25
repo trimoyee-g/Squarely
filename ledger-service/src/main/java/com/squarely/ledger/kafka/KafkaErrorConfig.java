@@ -11,29 +11,37 @@ import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.serializer.DelegatingByTypeSerializer;
 import org.springframework.kafka.support.serializer.JsonSerializer;
-import org.springframework.util.backoff.FixedBackOff;
+import org.springframework.util.backoff.ExponentialBackOff;
 
 import java.util.Map;
 
 /**
- * Retry-then-dead-letter for the consumers. Boot picks this {@link DefaultErrorHandler} up as the
+ * Retry-then-dead-letter for the consumers. Boot picks this
+ * {@link DefaultErrorHandler} up as the
  * container's error handler automatically.
  *
- * <p>Without it, a record this service cannot process (bad payload, or a DB error that outlives
- * the retries) is retried, logged, and its offset committed — the expense is gone, silently, and
- * the balance is wrong forever. With it, the record lands on {@code <topic>.DLT} where it can be
+ * Without it, a record this service cannot process (bad payload, or a DB error
+ * that outlives
+ * the retries) is retried, logged, and its offset committed — the expense is
+ * gone, silently, and
+ * the balance is wrong forever. With it, the record lands on
+ * {@code <topic>.DLT} where it can be
  * inspected and replayed.
  *
- * <p>ponytail: nothing consumes the DLT. It is a durable parking lot, not a workflow — replay is
- * a console-consumer away. Build automatic replay when someone is actually on the hook to do it.
+ * nothing consumes the DLT currently. It is a durable parking lot, not a
+ * workflow — replay is
+ * a console-consumer away. Build automatic replay when someone is actually on
+ * the hook to do it.
  */
 @Configuration
 public class KafkaErrorConfig {
 
     @Bean
     DefaultErrorHandler kafkaErrorHandler(KafkaProperties properties) {
-        // Payloads that failed deserialization arrive here as raw byte[]; everything else is a
-        // real event object. One serializer that handles both, so the DLT record keeps the
+        // Payloads that failed deserialization arrive here as raw byte[]; everything
+        // else is a
+        // real event object. One serializer that handles both, so the DLT record keeps
+        // the
         // original bytes instead of throwing a second time on the way out.
         Serializer<Object> serializer = new DelegatingByTypeSerializer(Map.of(
                 byte[].class, new ByteArraySerializer(),
@@ -43,8 +51,13 @@ public class KafkaErrorConfig {
                 properties.buildProducerProperties(null), serializer, serializer);
         var recoverer = new DeadLetterPublishingRecoverer(new KafkaTemplate<>(producerFactory));
 
-        // 3 retries, 1s apart. A poison message fails all four attempts in ~3s rather than
-        // blocking the partition; a transient DB blip usually survives the first retry.
-        return new DefaultErrorHandler(recoverer, new FixedBackOff(1_000L, 3));
+        // Exponential backoff so a DB outage that outlives a couple of retries doesn't
+        // dead-letter a valid expense: 1s, 2s, 4s, 8s, 16s, 30s, 30s... capped, giving up
+        // after ~90s total. A genuine poison message still fails every attempt and lands
+        // on the DLT; a transient DB blip now retries to success instead of losing the row.
+        var backOff = new ExponentialBackOff(1_000L, 2.0);
+        backOff.setMaxInterval(30_000L);
+        backOff.setMaxElapsedTime(90_000L);
+        return new DefaultErrorHandler(recoverer, backOff);
     }
 }

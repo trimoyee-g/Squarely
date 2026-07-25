@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Events;
 import com.squarely.common.security.JwtService;
 import com.squarely.ledger.repo.Repos.LedgerRepository;
+import com.squarely.ledger.repo.Repos.SettlementRepository;
 import com.squarely.ledger.service.LedgerService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,13 +55,14 @@ class LedgerIntegrationTest {
     @Autowired JwtService jwt;
     @Autowired LedgerService ledgerService;
     @Autowired LedgerRepository ledger;
+    @Autowired SettlementRepository settlements;
 
     @MockBean KafkaTemplate<String, Object> kafka;
 
     @BeforeEach
     void stubBroker() {
-        // Settlement events publish after commit and their send result is inspected, so the
-        // mocked broker has to hand back a future rather than null.
+        // Settlement events go to the outbox and OutboxRelay publishes them on its scheduled poll,
+        // so the mocked broker has to hand the relay a completed future rather than null.
         when(kafka.send(anyString(), anyString(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
     }
@@ -111,6 +113,47 @@ class LedgerIntegrationTest {
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
 
         assertEquals(first, replay);   // uq_settlement_idem -> replay, not a duplicate
+    }
+
+    /**
+     * The 0%-duplicate claim, actually measured: N threads fire the identical request with the
+     * same Idempotency-Key at once, so they all miss the check-first read and all race to INSERT.
+     * uq_settlement_idem lets exactly one win; the losers must replay the winner's row, not 500
+     * and not insert a second. Sequential replay (above) cannot catch this — only real threads can.
+     */
+    @Test
+    void concurrentIdenticalCreatesProduceExactlyOneSettlement() throws Exception {
+        long groupId = 900L;   // dedicated group so the row count below sees only this test's writes
+        var req = body(Map.of("groupId", groupId, "fromUserId", 1, "toUserId", 2,
+                "amount", "30.00", "currency", "inr"));
+
+        int threads = 8;
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        var results = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+        for (int i = 0; i < threads; i++) {
+            pool.submit(() -> {
+                start.await();   // release them together, so the reads interleave before any insert
+                var res = mvc.perform(as(1L, post("/settlements"))
+                                .header("Idempotency-Key", "idem-race")
+                                .contentType(MediaType.APPLICATION_JSON).content(req))
+                        .andReturn().getResponse();
+                results.add(res.getStatus() + ":" + res.getContentAsString());
+                return null;
+            });
+        }
+        start.countDown();
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS));
+
+        assertTrue(results.stream().allMatch(r -> r.startsWith("201:")), "not all creates succeeded: " + results);
+        var ids = results.stream().map(r -> {
+            try { return json.readTree(r.substring(4)).get("id").asLong(); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        }).distinct().toList();
+
+        assertEquals(1, ids.size(), "callers saw different settlements: " + results);
+        assertEquals(1, settlements.findByGroupIdOrderByCreatedAtDesc(groupId).size(), "duplicate row in Postgres");
     }
 
     @Test

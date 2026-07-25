@@ -122,6 +122,10 @@ services:
     environment:
       <<: *svc-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ledger
+      # Hikari's default pool (10) is deliberate — do not raise it. Measured: bumping ledger to
+      # 30 made things far worse under load (p99 196ms -> 23s, 3.5% errors at 200 lifecycles/s),
+      # because the bottleneck is CPU, not connections. More concurrent transactions on a box
+      # that can't run them in parallel just adds contention. See infra/load/settlement-load.js.
     depends_on: *svc-deps
     ports: ["8083:8080"]
 

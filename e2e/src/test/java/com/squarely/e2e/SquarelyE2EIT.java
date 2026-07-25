@@ -64,15 +64,22 @@ class SquarelyE2EIT {
 
     // ---- the flow ----
 
+    /** Email local part as a valid handle: hyphens aren't in the allowed [a-z0-9._] set. */
+    static String handle(String email) {
+        return email.split("@")[0].replace('-', '.');
+    }
+
     @Test
     void fullCrossServiceFlow() throws Exception {
         System.out.println("== signup two users ==");
         String priyaEmail = "priya-" + UUID.randomUUID().toString().substring(0, 8) + "@x.com";
         String rahulEmail = "rahul-" + UUID.randomUUID().toString().substring(0, 8) + "@x.com";
         JsonNode p = call(AUTH, "/auth/signup", "POST", null,
-                Map.of("email", priyaEmail, "password", "password123", "displayName", "Priya"), null, 201).body;
+                Map.of("email", priyaEmail, "username", handle(priyaEmail),
+                        "password", "password123", "displayName", "Priya"), null, 201).body;
         JsonNode r = call(AUTH, "/auth/signup", "POST", null,
-                Map.of("email", rahulEmail, "password", "password123", "displayName", "Rahul"), null, 201).body;
+                Map.of("email", rahulEmail, "username", handle(rahulEmail),
+                        "password", "password123", "displayName", "Rahul"), null, 201).body;
         String priyaTok = p.get("accessToken").asText(), rahulTok = r.get("accessToken").asText();
         long priyaId = call(AUTH, "/auth/me", "GET", priyaTok, null, null, 200).body.get("id").asLong();
         long rahulId = call(AUTH, "/auth/me", "GET", rahulTok, null, null, 200).body.get("id").asLong();
@@ -90,17 +97,17 @@ class SquarelyE2EIT {
 
         System.out.println("== group + members ==");
         long gid = call(GROUP, "/groups", "POST", priyaTok, Map.of("name", "Goa Trip"), null, 201).body.get("id").asLong();
-        call(GROUP, "/groups/" + gid + "/members", "POST", priyaTok, Map.of("userId", rahulId), null, 201);
+        call(GROUP, "/groups/" + gid + "/members", "POST", priyaTok, Map.of("username", handle(rahulEmail)), null, 201);
         JsonNode members = call(GROUP, "/groups/" + gid + "/members", "GET", priyaTok, null, null, 200).body;
         assertEquals(2, members.size(), "group has 2 members");
 
         System.out.println("== add equally-split expense (Priya pays 3000) ==");
         JsonNode exp = call(GROUP, "/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
                 "description", "Hotel", "category", "TRAVEL", "amount", 3000, "currency", "INR",
-                "paidByUserId", priyaId, "splitType", "EQUAL",
-                "participants", Map.of(String.valueOf(priyaId), 0, String.valueOf(rahulId), 0)), null, 201).body;
+                "paidBy", handle(priyaEmail), "splitType", "EQUAL",
+                "participants", Map.of(handle(priyaEmail), 0, handle(rahulEmail), 0)), null, 201).body;
         assertEquals(0, new java.math.BigDecimal("1500.00").compareTo(
-                exp.get("splits").get(String.valueOf(rahulId)).decimalValue()), "Rahul owes 1500");
+                exp.get("splits").get(handle(rahulEmail)).decimalValue()), "Rahul owes 1500");
 
         System.out.println("== wait for Kafka -> ledger to record the debt ==");
         JsonNode owed = pollUntil(() -> {

@@ -9,6 +9,7 @@ public final class Topics {
     private Topics() {}
 
     public static final String EXPENSE_ADDED = "expense.added";
+    public static final String USER_RENAMED = "user.renamed";
     public static final String PAYMENT_CLAIMED = "payment.claimed";
     public static final String PAYMENT_ACKNOWLEDGED = "payment.acknowledged";
     public static final String PAYMENT_DISPUTED = "payment.disputed";

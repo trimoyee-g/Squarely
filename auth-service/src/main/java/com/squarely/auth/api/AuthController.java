@@ -46,8 +46,18 @@ public class AuthController {
         return auth.findUser(AuthContext.userId());
     }
 
+    @PatchMapping("/me/username")
+    public UserView rename(@Valid @RequestBody RenameRequest req) {
+        return auth.rename(AuthContext.userId(), req);
+    }
+
     @GetMapping("/internal/users")
     public List<UserView> byIds(@RequestParam List<Long> ids) {
         return auth.findUsers(ids);
+    }
+
+    @GetMapping("/internal/users/by-username")
+    public List<UserView> byUsernames(@RequestParam List<String> usernames) {
+        return auth.findUsersByUsernames(usernames);
     }
 }

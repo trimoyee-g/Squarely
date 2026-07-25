@@ -3,6 +3,8 @@ package com.squarely.group;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Topics;
 import com.squarely.common.security.JwtService;
+import com.squarely.group.client.UserDirectory;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -17,9 +19,11 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -33,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
+@org.springframework.test.context.TestPropertySource(properties = "spring.kafka.listener.auto-startup=false")
 class GroupIntegrationTest {
 
     @Container
@@ -44,6 +49,16 @@ class GroupIntegrationTest {
     @Autowired JwtService jwt;
 
     @MockBean KafkaTemplate<String, Object> kafka;
+
+    // No auth-service in this slice: fake the directory with the convention username "u{id}".
+    @MockBean UserDirectory users;
+
+    @BeforeEach
+    void stubDirectory() {
+        when(users.usernameForId(anyLong())).thenAnswer(inv -> "u" + inv.getArgument(0));
+        when(users.idForUsername(anyString()))
+                .thenAnswer(inv -> Long.parseLong(inv.getArgument(0).toString().substring(1)));
+    }
 
     /** A request authenticated as the given user id. */
     private MockHttpServletRequestBuilder as(long userId, MockHttpServletRequestBuilder b) {
@@ -78,43 +93,45 @@ class GroupIntegrationTest {
     void duplicateMemberIsRejectedByDbConstraint() throws Exception {
         long groupId = createGroupAs(1L, "Trip");
         mvc.perform(as(1L, post("/groups/" + groupId + "/members")).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("userId", 2, "role", "MEMBER"))))
+                        .content(body(Map.of("username", "u2", "role", "MEMBER"))))
                 .andExpect(status().isCreated());
         // second add of the same user -> unique(group_id,user_id) -> 409
         mvc.perform(as(1L, post("/groups/" + groupId + "/members")).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("userId", 2, "role", "MEMBER"))))
+                        .content(body(Map.of("username", "u2", "role", "MEMBER"))))
                 .andExpect(status().isConflict());
     }
 
     @Test
     void addExpensePersistsSplitsAndPublishesEvent() throws Exception {
-        // Publishing now happens after the transaction commits and the send result is checked,
-        // so the mocked broker has to return a future instead of null.
+        // Publishing now runs through the outbox: the expense commits with an outbox row, and the
+        // OutboxRelay poll (a scheduled task) sends it shortly after — hence the awaited verify.
         when(kafka.send(anyString(), anyString(), any())).thenReturn(CompletableFuture.completedFuture(null));
         long groupId = createGroupAs(1L, "Dinner");
         mvc.perform(as(1L, post("/groups/" + groupId + "/members")).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("userId", 2, "role", "MEMBER"))))
+                        .content(body(Map.of("username", "u2", "role", "MEMBER"))))
                 .andExpect(status().isCreated());
 
         var expense = Map.of("description", "Pizza", "category", "food", "amount", "10.00",
-                "currency", "inr", "paidByUserId", 1, "splitType", "EQUAL",
-                "participants", Map.of("1", 0, "2", 0));
+                "currency", "inr", "paidBy", "u1", "splitType", "EQUAL",
+                "participants", Map.of("u1", 0, "u2", 0));
         mvc.perform(as(1L, post("/groups/" + groupId + "/expenses")).contentType(MediaType.APPLICATION_JSON)
                         .content(body(expense)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currency").value("INR"))
-                .andExpect(jsonPath("$.splits.1").value(5.00))
-                .andExpect(jsonPath("$.splits.2").value(5.00));
+                .andExpect(jsonPath("$.paidBy").value("u1"))
+                .andExpect(jsonPath("$.splits.u1").value(5.00))
+                .andExpect(jsonPath("$.splits.u2").value(5.00));
 
-        verify(kafka).send(eq(Topics.EXPENSE_ADDED), eq(Long.toString(groupId)), any());
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                verify(kafka).send(eq(Topics.EXPENSE_ADDED), eq(Long.toString(groupId)), any()));
     }
 
     @Test
     void expenseWithNonMemberParticipantIsForbidden() throws Exception {
         long groupId = createGroupAs(1L, "Solo");
         var expense = Map.of("description", "X", "category", "food", "amount", "10.00",
-                "currency", "inr", "paidByUserId", 1, "splitType", "EQUAL",
-                "participants", Map.of("1", 0, "99", 0));   // 99 is not a member
+                "currency", "inr", "paidBy", "u1", "splitType", "EQUAL",
+                "participants", Map.of("u1", 0, "u99", 0));   // u99 is not a member
         mvc.perform(as(1L, post("/groups/" + groupId + "/expenses")).contentType(MediaType.APPLICATION_JSON)
                         .content(body(expense)))
                 .andExpect(status().isForbidden());

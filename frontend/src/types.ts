@@ -1,14 +1,14 @@
 export type SplitType = "EQUAL" | "EXACT" | "PERCENT" | "SHARES";
 export type SettlementStatus = "PENDING" | "PAYMENT_CLAIMED" | "SETTLED" | "DISPUTED";
 
-export interface User { id: number; email: string; displayName: string; }
+export interface User { id: number; email: string; username: string; displayName: string; }
 export interface Group { id: number; name: string; createdBy: number; memberCount: number; }
-export interface Member { userId: number; role: "OWNER" | "MEMBER"; joinedAt: string; }
+export interface Member { userId: number; username: string; role: "OWNER" | "MEMBER"; joinedAt: string; }
 
 export interface Expense {
   id: number; groupId: number; description: string; category: string;
-  amount: number; currency: string; paidByUserId: number; splitType: SplitType;
-  createdBy: number; createdAt: string; splits: Record<string, number>;
+  amount: number; currency: string; paidBy: string; splitType: SplitType;
+  createdBy: string; createdAt: string; splits: Record<string, number>;  // keyed by username
 }
 
 export interface PairDebt { fromUserId: number; toUserId: number; amount: number; }

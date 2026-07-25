@@ -1,26 +1,25 @@
 package com.squarely.group.service;
 
-import com.squarely.common.events.AfterCommit;
 import com.squarely.common.events.Events;
 import com.squarely.common.events.Topics;
+import com.squarely.outbox.Outbox;
 import com.squarely.group.api.Dtos.*;
+import com.squarely.group.client.UserDirectory;
 import com.squarely.group.domain.Expense;
 import com.squarely.group.domain.ExpenseGroup;
 import com.squarely.group.domain.GroupMember;
 import com.squarely.group.domain.GroupMember.Role;
 import com.squarely.group.repo.Repos.*;
 import com.squarely.group.split.SplitCalculator;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -28,25 +27,29 @@ import java.util.stream.Collectors;
 @Service
 public class GroupService {
 
-    private static final Logger log = LoggerFactory.getLogger(GroupService.class);
-
     private final GroupRepository groups;
     private final MemberRepository members;
     private final ExpenseRepository expenses;
-    private final KafkaTemplate<String, Object> kafka;
+    private final Outbox outbox;
+    private final UserDirectory users;
 
     public GroupService(GroupRepository groups, MemberRepository members,
-                        ExpenseRepository expenses, KafkaTemplate<String, Object> kafka) {
+            ExpenseRepository expenses, Outbox outbox, UserDirectory users) {
         this.groups = groups;
         this.members = members;
         this.expenses = expenses;
-        this.kafka = kafka;
+        this.outbox = outbox;
+        this.users = users;
     }
 
     @Transactional
     public GroupView createGroup(long userId, CreateGroupRequest req) {
+        String username = users.usernameForId(userId);
+        if (username == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown user");
+        }
         ExpenseGroup group = groups.save(new ExpenseGroup(req.name(), userId));
-        members.save(new GroupMember(group.getId(), userId, Role.OWNER));
+        members.save(new GroupMember(group.getId(), userId, username, Role.OWNER));
         return new GroupView(group.getId(), group.getName(), group.getCreatedBy(), 1);
     }
 
@@ -63,9 +66,10 @@ public class GroupService {
     public MemberView addMember(long requesterId, long groupId, AddMemberRequest req) {
         requireMember(groupId, requesterId);
         Role role = req.role() == null ? Role.MEMBER : req.role();
+        long userId = users.idForUsername(req.username());
         try {
-            GroupMember m = members.save(new GroupMember(groupId, req.userId(), role));
-            return new MemberView(m.getUserId(), m.getRole(), m.getJoinedAt());
+            GroupMember m = members.save(new GroupMember(groupId, userId, req.username(), role));
+            return new MemberView(m.getUserId(), m.getUsername(), m.getRole(), m.getJoinedAt());
         } catch (DataIntegrityViolationException e) {
             // unique(group_id, user_id) — already a member
             throw new ResponseStatusException(HttpStatus.CONFLICT, "User is already a member");
@@ -76,26 +80,29 @@ public class GroupService {
     public List<MemberView> listMembers(long requesterId, long groupId) {
         requireMember(groupId, requesterId);
         return members.findByGroupId(groupId).stream()
-                .map(m -> new MemberView(m.getUserId(), m.getRole(), m.getJoinedAt()))
+                .map(m -> new MemberView(m.getUserId(), m.getUsername(), m.getRole(), m.getJoinedAt()))
                 .toList();
     }
 
     @Transactional
-    public void removeMember(long requesterId, long groupId, long userId) {
-        requireMember(groupId, requesterId);
-        members.findByGroupIdAndUserId(groupId, userId).ifPresent(members::delete);
+    public void removeMember(long requesterId, long groupId, String username) {
+        requireOwner(groupId, requesterId);
+        members.findByGroupIdAndUsername(groupId, username).ifPresent(members::delete);
     }
 
     @Transactional
     public ExpenseView addExpense(long userId, long groupId, CreateExpenseRequest req) {
         requireMember(groupId, userId);
-        requireMember(groupId, req.paidByUserId());
-        req.participants().keySet().forEach(p -> requireMember(groupId, p));
+        Map<String, Long> nameToId = memberIdsByName(groupId);
 
-        Map<Long, BigDecimal> owed = SplitCalculator.compute(req.amount(), req.splitType(), req.participants());
+        long paidById = memberId(nameToId, req.paidBy());
+        Map<Long, BigDecimal> participants = new HashMap<>();
+        req.participants().forEach((name, value) -> participants.put(memberId(nameToId, name), value));
+
+        Map<Long, BigDecimal> owed = SplitCalculator.compute(req.amount(), req.splitType(), participants);
 
         Expense expense = new Expense(groupId, req.description(), req.category(), req.amount(),
-                req.currency().toUpperCase(), req.paidByUserId(), req.splitType(), userId);
+                req.currency().toUpperCase(), paidById, req.splitType(), userId);
         owed.forEach(expense::addSplit);
         Expense saved = expenses.save(expense);
 
@@ -104,14 +111,15 @@ public class GroupService {
                 saved.getAmount(), saved.getCurrency(), saved.getPaidByUserId(),
                 owed, Instant.now()));
 
-        return toView(saved, owed);
+        return toView(saved, owed, invert(nameToId));
     }
 
     @Transactional(readOnly = true)
     public List<ExpenseView> listExpenses(long userId, long groupId) {
         requireMember(groupId, userId);
+        Map<Long, String> names = memberNamesById(groupId);
         return expenses.findByGroupIdOrderByCreatedAtDesc(groupId).stream()
-                .map(e -> toView(e, splitsOf(e)))
+                .map(e -> toView(e, splitsOf(e), names))
                 .toList();
     }
 
@@ -120,22 +128,18 @@ public class GroupService {
         Expense e = expenses.findById(expenseId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         requireMember(e.getGroupId(), userId);
-        return toView(e, splitsOf(e));
+        return toView(e, splitsOf(e), memberNamesById(e.getGroupId()));
     }
 
     /**
-     * Publishes only once the expense is actually committed — an event for a rolled-back expense
-     * would have ledger-service crediting money that was never spent. A send that still fails
-     * after the producer's own retries is logged loudly: see {@link AfterCommit} for why that is
-     * the honest ceiling here, and what fixes it.
+     * Writes the event to the outbox in this same transaction, so it commits
+     * atomically with the
+     * expense — a rolled-back expense leaves no event, and a committed one cannot
+     * lose its event to
+     * a broker outage. {@link Outbox} / OutboxRelay handle the actual publish.
      */
     private void publish(String topic, String key, Object event) {
-        AfterCommit.run(() -> kafka.send(topic, key, event).whenComplete((result, ex) -> {
-            if (ex != null) {
-                log.error("LOST EVENT {} key={} — ledger/notifications will not see it: {}",
-                        topic, key, event, ex);
-            }
-        }));
+        outbox.append(topic, key, event);
     }
 
     private void requireMember(long groupId, long userId) {
@@ -144,14 +148,56 @@ public class GroupService {
         }
     }
 
+    private void requireOwner(long groupId, long userId) {
+        Role role = members.findByGroupIdAndUserId(groupId, userId)
+                .map(GroupMember::getRole)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "User " + userId + " is not a group member"));
+        if (role != Role.OWNER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the group owner can remove members");
+        }
+    }
+
+    private Map<String, Long> memberIdsByName(long groupId) {
+        return members.findByGroupId(groupId).stream()
+                .collect(Collectors.toMap(GroupMember::getUsername, GroupMember::getUserId));
+    }
+
+    private Map<Long, String> memberNamesById(long groupId) {
+        return members.findByGroupId(groupId).stream()
+                .collect(Collectors.toMap(GroupMember::getUserId, GroupMember::getUsername));
+    }
+
+    /** Resolve a username that must be a member of this group, else 403. */
+    private long memberId(Map<String, Long> nameToId, String username) {
+        Long id = nameToId.get(username);
+        if (id == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, username + " is not a group member");
+        }
+        return id;
+    }
+
+    private static Map<Long, String> invert(Map<String, Long> nameToId) {
+        return nameToId.entrySet().stream().collect(Collectors.toMap(Map.Entry::getValue, Map.Entry::getKey));
+    }
+
     private Map<Long, BigDecimal> splitsOf(Expense e) {
         return e.getSplits().stream().collect(Collectors.toMap(
                 s -> s.getUserId(), s -> s.getOwedAmount()));
     }
 
-    private ExpenseView toView(Expense e, Map<Long, BigDecimal> splits) {
+    private ExpenseView toView(Expense e, Map<Long, BigDecimal> splits, Map<Long, String> names) {
+        Map<String, BigDecimal> byName = splits.entrySet().stream()
+                .collect(Collectors.toMap(en -> name(names, en.getKey()), Map.Entry::getValue));
         return new ExpenseView(e.getId(), e.getGroupId(), e.getDescription(), e.getCategory(),
-                e.getAmount(), e.getCurrency(), e.getPaidByUserId(), e.getSplitType(),
-                e.getCreatedBy(), e.getCreatedAt(), splits);
+                e.getAmount(), e.getCurrency(), name(names, e.getPaidByUserId()), e.getSplitType(),
+                name(names, e.getCreatedBy()), e.getCreatedAt(), byName);
+    }
+
+    // ponytail: a split can reference someone who has since left the group
+    // (membership deleted,
+    // split row kept) — fall back to a stable label rather than dropping/NPEing on
+    // the view.
+    private static String name(Map<Long, String> names, long userId) {
+        return names.getOrDefault(userId, "user:" + userId);
     }
 }

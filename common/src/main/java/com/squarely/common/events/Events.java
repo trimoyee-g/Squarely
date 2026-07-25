@@ -13,6 +13,10 @@ import java.util.Map;
 public final class Events {
     private Events() {}
 
+    /** Published by auth-service when a user's username changes. Group-service updates its
+     *  denormalized copy on group_members. */
+    public record UserRenamed(long userId, String username) {}
+
     /** Published by group-service when an expense is created. Ledger + notify consume it. */
     public record ExpenseAdded(
             long expenseId,
