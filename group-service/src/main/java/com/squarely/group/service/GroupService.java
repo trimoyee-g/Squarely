@@ -48,7 +48,13 @@ public class GroupService {
         if (username == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown user");
         }
-        ExpenseGroup group = groups.save(new ExpenseGroup(req.name(), userId));
+        ExpenseGroup group;
+        try {
+            group = groups.save(new ExpenseGroup(req.name(), userId));
+        } catch (DataIntegrityViolationException e) {
+            // unique(created_by, name) — this user already has a group by that name
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have a group named \"" + req.name() + "\"");
+        }
         members.save(new GroupMember(group.getId(), userId, username, Role.OWNER));
         return new GroupView(group.getId(), group.getName(), group.getCreatedBy(), 1);
     }

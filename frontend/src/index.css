@@ -5,3 +5,9 @@
 html, body, #root {
   background-color: #14122a;
 }
+
+/* Native dropdown popups render on an OS-white background; keep their text readable everywhere. */
+option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}

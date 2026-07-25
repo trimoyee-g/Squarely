@@ -23,7 +23,7 @@ export default function Groups() {
       <div className="flex gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Flatmates, Goa Trip…"
           className="flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-50 outline-none placeholder:text-slate-500 focus:border-indigo-400" />
-        <Button onClick={() => name.trim() && create.mutate()} disabled={create.isPending}>
+        <Button onClick={() => name.trim() && create.mutate()} disabled={create.isPending || !name.trim()}>
           <span className="flex items-center gap-1.5"><IconPlus className="h-4 w-4" /> Create group</span>
         </Button>
       </div>
@@ -50,7 +50,7 @@ function GroupCard({ group }: { group: Group }) {
     : { text: "Settled up", cls: "bg-white/10 text-slate-300" };
 
   return (
-    <Link to={`/groups/${group.id}`}>
+    <Link to={`/groups/${encodeURIComponent(group.name)}`}>
       <div className="rounded-xl border border-white/10 bg-white/5 p-4 transition hover:border-indigo-400/50">
         <div className="mb-3 flex items-center justify-between">
           <span className="font-semibold text-slate-50">{group.name}</span>

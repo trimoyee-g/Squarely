@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { Button, Card } from "../ui";
 
 export default function Login() {
   const { login, signup } = useAuth();
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const mode = pathname === "/signup" ? "signup" : "login";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -49,7 +51,7 @@ export default function Login() {
           <Button type="submit" disabled={busy}>{busy ? "…" : mode === "login" ? "Log in" : "Sign up"}</Button>
         </form>
         <button className="mt-4 text-sm text-slate-400 hover:text-indigo-300"
-          onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }}>
+          onClick={() => { navigate(mode === "login" ? "/signup" : "/login"); setError(""); }}>
           {mode === "login" ? "Need an account? Sign up" : "Have an account? Log in"}
         </button>
       </Card>

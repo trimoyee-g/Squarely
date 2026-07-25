@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -7,7 +7,7 @@ import {
   Badge, Button, SettlementStepper, Tabs, categoryIcon, money, statusTone,
   IconPencil, IconPlus, IconRefresh, IconTrash,
 } from "../ui";
-import type { Cadence, ObligationStatus, PaymentObligation, RecurringRule, Settlement } from "../types";
+import type { Cadence, ObligationStatus, PaymentObligation, RecurringRule, Settlement, User } from "../types";
 
 type ObTab = "due" | "upcoming" | "settled";
 type FormState = "closed" | "create" | RecurringRule;
@@ -263,7 +263,7 @@ function RuleForm({ meId, editing, onDone, onCancel }: {
   const [description, setDescription] = useState(editing?.description ?? "");
   const [category, setCategory] = useState(editing?.category ?? "RENT");
   const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
-  const [otherUserId, setOtherUserId] = useState(editOtherId != null ? String(editOtherId) : "");
+  const [otherUsername, setOtherUsername] = useState("");
   const [direction, setDirection] = useState<"owed_to_me" | "i_owe">(editDirection);
   const [cadence, setCadence] = useState<Cadence>(editing?.cadence ?? "MONTHLY");
   const [intervalDays, setIntervalDays] = useState(editing?.intervalDays ? String(editing.intervalDays) : "30");
@@ -271,11 +271,18 @@ function RuleForm({ meId, editing, onDone, onCancel }: {
 
   const input = "rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-slate-50 outline-none placeholder:text-slate-500 focus:border-indigo-400";
 
-  const otherId = Number(otherUserId);
-  const memberUserIds = direction === "owed_to_me" ? [otherId, meId] : [meId, otherId];
+  // On edit, the rule only stores the other person's id; resolve it back to their handle to prefill.
+  const { byId } = useUsers(editOtherId != null ? [editOtherId] : []);
+  useEffect(() => {
+    if (editOtherId != null && !otherUsername && byId[editOtherId]) setOtherUsername(byId[editOtherId].username);
+  }, [byId, editOtherId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      const handle = otherUsername.trim().toLowerCase();
+      const [other] = await api<User[]>("GET", `/auth/internal/users/by-username?usernames=${encodeURIComponent(handle)}`);
+      if (!other) throw new Error(`No user "${handle}"`);
+      const memberUserIds = direction === "owed_to_me" ? [other.id, meId] : [meId, other.id];
       const body = {
         description, category, amount: Number(amount), currency: "INR",
         cadence, intervalDays: cadence === "CUSTOM" ? Number(intervalDays) : null,
@@ -290,7 +297,7 @@ function RuleForm({ meId, editing, onDone, onCancel }: {
   });
 
   const valid = description.trim() && Number(amount) > 0 && dueDate
-    && Number.isInteger(otherId) && otherId > 0
+    && otherUsername.trim()
     && (cadence !== "CUSTOM" || Number(intervalDays) > 0);
 
   return (
@@ -300,7 +307,7 @@ function RuleForm({ meId, editing, onDone, onCancel }: {
         <input className={input} placeholder="Description (Rent, Wi-Fi…)" value={description} onChange={(e) => setDescription(e.target.value)} />
         <input className={input} placeholder="Category" value={category} onChange={(e) => setCategory(e.target.value)} />
         <input className={input} type="number" placeholder="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        <input className={input} type="number" placeholder="Other person's user id" value={otherUserId} onChange={(e) => setOtherUserId(e.target.value)} />
+        <input className={input} placeholder="Other person's username" value={otherUsername} onChange={(e) => setOtherUsername(e.target.value)} />
         <select className={input} value={direction} onChange={(e) => setDirection(e.target.value as typeof direction)}>
           <option value="owed_to_me">They owe me</option>
           <option value="i_owe">I owe them</option>

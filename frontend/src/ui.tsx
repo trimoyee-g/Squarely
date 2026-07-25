@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 export const money = (n: number, ccy = "INR") =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: ccy }).format(n);
@@ -18,7 +18,7 @@ export function Button({ children, onClick, type = "button", variant = "primary"
   }[variant];
   return (
     <button type={type} onClick={onClick} disabled={disabled}
-      className={`rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-50 ${styles}`}>
+      className={`rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-50 disabled:cursor-not-allowed ${styles}`}>
       {children}
     </button>
   );
@@ -122,11 +122,11 @@ export function SettlementStepper({ status }: { status: string }) {
   return (
     <div className="flex items-center">
       {steps.map((label, i) => (
-        <div key={label} className="flex flex-1 items-center">
+        <Fragment key={label}>
           {i > 0 && (
             <div className={`h-0.5 flex-1 ${i <= current ? (disputed && i === current ? "bg-rose-400" : "bg-indigo-400") : "bg-white/10"}`} />
           )}
-          <div className={`flex items-center gap-1 whitespace-nowrap px-1 ${i === 0 ? "" : i === steps.length - 1 ? "flex-row-reverse" : ""}`}>
+          <div className="flex items-center gap-1 whitespace-nowrap px-1">
             {disputed && i === current ? (
               <IconAlert className="h-4 w-4 text-rose-400" />
             ) : i <= current ? (
@@ -139,7 +139,7 @@ export function SettlementStepper({ status }: { status: string }) {
               {label}
             </span>
           </div>
-        </div>
+        </Fragment>
       ))}
     </div>
   );

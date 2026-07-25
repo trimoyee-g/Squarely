@@ -16,10 +16,17 @@ receiver confirms or disputes it, and only then does the balance clear.
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org)
 [![React](https://img.shields.io/badge/React-18-blue?style=flat-square&logo=react)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
+[![CI](https://img.shields.io/github/actions/workflow/status/trimoyee-g/Squarely/docker.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=tests)](https://github.com/trimoyee-g/Squarely/actions/workflows/docker.yml)
 
 </div>
 
----
+## Screenshots
+
+|                                                  |                                                    |
+| ------------------------------------------------ | -------------------------------------------------- |
+| ![Landing](docs/screenshots/landing.png)         | ![Dashboard](docs/screenshots/dashboard.png)       |
+| ![Groups](docs/screenshots/groups.png)           | ![Group detail](docs/screenshots/group-detail.png) |
+| ![Settlements](docs/screenshots/settlements.png) | ![Recurring](docs/screenshots/recurring.png)       |
 
 ## Architecture
 
@@ -93,14 +100,14 @@ compose infra, start only the infra containers and point the service at them via
 
 ## Services
 
-| Service                  | Port (host → internal) | Owns                                                      | Responsibility                                                                                                            |
-| ------------------------ | ---------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **discovery-service**    | 8761                   | in-memory registry                                        | Eureka server. Everything registers here; the gateway resolves `lb://` through it                                         |
-| **gateway-service**      | 8080                   | stateless                                                 | Single public entrypoint: path-prefix routes, CORS, Redis leaky-bucket rate limit keyed on the JWT subject (IP only for anonymous callers), fail-closed |
+| Service                  | Port (host → internal) | Owns                                                      | Responsibility                                                                                                                                                           |
+| ------------------------ | ---------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **discovery-service**    | 8761                   | in-memory registry                                        | Eureka server. Everything registers here; the gateway resolves `lb://` through it                                                                                        |
+| **gateway-service**      | 8080                   | stateless                                                 | Single public entrypoint: path-prefix routes, CORS, Redis leaky-bucket rate limit keyed on the JWT subject (IP only for anonymous callers), fail-closed                  |
 | **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup, emits `user.renamed` |
-| **group-service**        | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`   | Groups, membership, expenses, split calculation (equal/exact/percent/shares)                                              |
-| **ledger-service**       | 8083 → 8080            | `ledger_entries`, `settlements`                           | Append-only ledger, balance derivation, debt simplification, settlement state machine, idempotency, optimistic locking    |
-| **notification-service** | 8084 → 8080            | `notifications`, `recurring_rules`, `payment_obligations` | Kafka consumers, recurring-bill scheduler, in-app notifications, SSE stream                                               |
+| **group-service**        | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`   | Groups, membership, expenses, split calculation (equal/exact/percent/shares)                                                                                             |
+| **ledger-service**       | 8083 → 8080            | `ledger_entries`, `settlements`                           | Append-only ledger, balance derivation, debt simplification, settlement state machine, idempotency, optimistic locking                                                   |
+| **notification-service** | 8084 → 8080            | `notifications`, `recurring_rules`, `payment_obligations` | Kafka consumers, recurring-bill scheduler, in-app notifications, SSE stream                                                                                              |
 
 Clients go through the gateway on `:8080`. The per-service host ports are published for
 direct debugging only — and every service validates its own JWT, so the gateway is **not** a
@@ -128,13 +135,13 @@ Every producer publishes through the `outbox` module: the event is written to a 
 Kafka (at-least-once, dead-letters poison rows). No change is ever durable without its event,
 and none is sent if the transaction rolls back.
 
-| Topic                  | Producer | Consumer(s)          | Purpose                                                          |
-| ---------------------- | -------- | -------------------- | ---------------------------------------------------------------- |
-| `expense.added`        | group    | ledger, notification | Ledger records per-person debt; participants notified            |
+| Topic                  | Producer | Consumer(s)          | Purpose                                                                                                |
+| ---------------------- | -------- | -------------------- | ------------------------------------------------------------------------------------------------------ |
+| `expense.added`        | group    | ledger, notification | Ledger records per-person debt; participants notified                                                  |
 | `user.renamed`         | auth     | group                | Auth is the source of truth for handles; group keeps its denormalized `group_members.username` in step |
-| `payment.claimed`      | ledger   | notification         | Payer says "I've paid" → receiver asked to confirm               |
-| `payment.acknowledged` | ledger   | notification         | Receiver confirms → ledger entry written in the same transaction |
-| `payment.disputed`     | ledger   | notification         | Receiver rejects the claim → payer notified                      |
+| `payment.claimed`      | ledger   | notification         | Payer says "I've paid" → receiver asked to confirm                                                     |
+| `payment.acknowledged` | ledger   | notification         | Receiver confirms → ledger entry written in the same transaction                                       |
+| `payment.disputed`     | ledger   | notification         | Receiver rejects the claim → payer notified                                                            |
 
 > `payment.due` is declared in `Topics` with a matching event record, but nothing ever sends
 > it — dead wiring. Recurring due/overdue notifications are written in-process by
@@ -194,7 +201,7 @@ cross-references the id back onto the obligation. One settlement lifecycle, not 
 **Events publish through a transactional outbox, not a post-commit hook.** A producer can't
 both commit its change and send its Kafka event atomically — publish after commit and a crash
 in between loses the event; publish before and a rollback sends a phantom. The `outbox` module
-closes the gap: `outbox.append(...)` writes the event to a local table in the *same*
+closes the gap: `outbox.append(...)` writes the event to a local table in the _same_
 transaction as the change, and `OutboxRelay` polls that table and relays to Kafka, deleting
 each row once the broker acks. Delivery is at-least-once (a crash between ack and delete
 re-sends), which is fine because every consumer is already idempotent. Poison rows — bad

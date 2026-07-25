@@ -24,18 +24,21 @@ function dayLabel(iso: string) {
 }
 
 export default function GroupDetail() {
-  const { id } = useParams();
-  const gid = Number(id);
+  const { name } = useParams();
   const { user } = useAuth();
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>("expenses");
   const [showAdd, setShowAdd] = useState(false);
 
   const groups = useQuery({ queryKey: ["groups"], queryFn: () => api<Group[]>("GET", "/groups") });
-  const groupName = groups.data?.find((g) => g.id === gid)?.name ?? `Group #${gid}`;
-  const members = useQuery({ queryKey: ["members", gid], queryFn: () => api<Member[]>("GET", `/groups/${gid}/members`) });
-  const expenses = useQuery({ queryKey: ["expenses", gid], queryFn: () => api<Expense[]>("GET", `/groups/${gid}/expenses`) });
-  const balances = useQuery({ queryKey: ["gbalances", gid], queryFn: () => api<GroupBalances>("GET", `/balances/group/${gid}`) });
+  // URL carries the group name (unique per user); resolve it to the numeric id the API uses.
+  const group = groups.data?.find((g) => g.name === name);
+  const gid = group?.id ?? 0;
+  const groupName = group?.name ?? name ?? "";
+  const on = { enabled: gid > 0 };
+  const members = useQuery({ queryKey: ["members", gid], queryFn: () => api<Member[]>("GET", `/groups/${gid}/members`), ...on });
+  const expenses = useQuery({ queryKey: ["expenses", gid], queryFn: () => api<Expense[]>("GET", `/groups/${gid}/expenses`), ...on });
+  const balances = useQuery({ queryKey: ["gbalances", gid], queryFn: () => api<GroupBalances>("GET", `/balances/group/${gid}`), ...on });
   const refetchAll = () => ["members", "expenses", "gbalances"].forEach((k) => qc.invalidateQueries({ queryKey: [k, gid] }));
 
   const memberIds = members.data?.map((m) => m.userId) ?? [];
@@ -171,7 +174,7 @@ export default function GroupDetail() {
           <div className="flex gap-2">
             <input value={newMember} onChange={(e) => setNewMember(e.target.value)} placeholder="Invite by username"
               className="flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-slate-50 outline-none placeholder:text-slate-500 focus:border-indigo-400" />
-            <Button variant="ghost" onClick={() => newMember && addMember.mutate()}>Add</Button>
+            <Button variant="ghost" onClick={() => newMember.trim() && addMember.mutate()} disabled={!newMember.trim()}>Add</Button>
           </div>
         </div>
       )}
