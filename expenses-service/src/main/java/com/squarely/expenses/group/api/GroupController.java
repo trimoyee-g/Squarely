@@ -40,10 +40,10 @@ public class GroupController {
         return service.listMembers(AuthContext.userId(), groupId);
     }
 
-    @DeleteMapping("/groups/{groupId}/members/{username}")
+    @DeleteMapping("/groups/{groupId}/members/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void removeMember(@PathVariable long groupId, @PathVariable String username) {
-        service.removeMember(AuthContext.userId(), groupId, username);
+    public void removeMember(@PathVariable long groupId, @PathVariable long userId) {
+        service.removeMember(AuthContext.userId(), groupId, userId);
     }
 
     @PostMapping("/groups/{groupId}/expenses")

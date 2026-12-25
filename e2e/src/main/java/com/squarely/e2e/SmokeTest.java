@@ -83,9 +83,9 @@ public final class SmokeTest {
         System.out.println("== add equally-split expense (Priya pays 3000, split with Rahul) ==");
         JsonNode exp = call(EXPENSES, "/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
                 "description", "Hotel", "category", "TRAVEL", "amount", 3000, "currency", "INR",
-                "paidBy", handle(priyaEmail), "splitType", "EQUAL",
-                "participants", Map.of(handle(priyaEmail), 0, handle(rahulEmail), 0)), null, 201).body;
-        var rahulOwes = exp.get("splits").get(handle(rahulEmail)).decimalValue();
+                "paidBy", priyaId, "splitType", "EQUAL",
+                "participants", Map.of(priyaId, 0, rahulId, 0)), null, 201).body;
+        var rahulOwes = exp.get("splits").get(String.valueOf(rahulId)).decimalValue();
         check("expense split equally", rahulOwes.compareTo(new java.math.BigDecimal("1500.00")) == 0, "rahul owes " + rahulOwes);
 
         System.out.println("== balances include the expense immediately ==");

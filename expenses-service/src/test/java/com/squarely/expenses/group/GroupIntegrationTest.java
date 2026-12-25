@@ -18,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -41,7 +43,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
-@org.springframework.test.context.TestPropertySource(properties = "spring.kafka.listener.auto-startup=false")
 class GroupIntegrationTest {
 
     @Container
@@ -60,7 +61,6 @@ class GroupIntegrationTest {
 
     @BeforeEach
     void stubDirectory() {
-        when(users.usernameForId(anyLong())).thenAnswer(inv -> "u" + inv.getArgument(0));
         when(users.idForUsername(anyString()))
                 .thenAnswer(inv -> Long.parseLong(inv.getArgument(0).toString().substring(1)));
     }
@@ -117,15 +117,15 @@ class GroupIntegrationTest {
                 .andExpect(status().isCreated());
 
         var expense = Map.of("description", "Pizza", "category", "food", "amount", "10.00",
-                "currency", "inr", "paidBy", "u1", "splitType", "EQUAL",
-                "participants", Map.of("u1", 0, "u2", 0));
+                "currency", "inr", "paidBy", 1, "splitType", "EQUAL",
+                "participants", Map.of(1, 0, 2, 0));
         mvc.perform(as(1L, post("/groups/" + groupId + "/expenses")).contentType(MediaType.APPLICATION_JSON)
                         .content(body(expense)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.currency").value("INR"))
-                .andExpect(jsonPath("$.paidBy").value("u1"))
-                .andExpect(jsonPath("$.splits.u1").value(5.00))
-                .andExpect(jsonPath("$.splits.u2").value(5.00));
+                .andExpect(jsonPath("$.paidBy").value(1))
+                .andExpect(jsonPath("$.splits.1").value(5.00))
+                .andExpect(jsonPath("$.splits.2").value(5.00));
 
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                 verify(kafka).send(eq(Topics.EXPENSE_ADDED), eq(Long.toString(groupId)), any()));
@@ -135,8 +135,8 @@ class GroupIntegrationTest {
     void expenseWithNonMemberParticipantIsForbidden() throws Exception {
         long groupId = createGroupAs(1L, "Solo");
         var expense = Map.of("description", "X", "category", "food", "amount", "10.00",
-                "currency", "inr", "paidBy", "u1", "splitType", "EQUAL",
-                "participants", Map.of("u1", 0, "u99", 0));   // u99 is not a member
+                "currency", "inr", "paidBy", 1, "splitType", "EQUAL",
+                "participants", Map.of(1, 0, 99, 0));   // 99 is not a member
         mvc.perform(as(1L, post("/groups/" + groupId + "/expenses")).contentType(MediaType.APPLICATION_JSON)
                         .content(body(expense)))
                 .andExpect(status().isForbidden());
@@ -153,8 +153,8 @@ class GroupIntegrationTest {
     private MockHttpServletRequestBuilder addTenRupeePizza(long groupId) throws Exception {
         return as(1L, post("/groups/" + groupId + "/expenses")).contentType(MediaType.APPLICATION_JSON)
                 .content(body(Map.of("description", "Pizza", "category", "food", "amount", "10.00",
-                        "currency", "inr", "paidBy", "u1", "splitType", "EQUAL",
-                        "participants", Map.of("u1", 0, "u2", 0))));
+                        "currency", "inr", "paidBy", 1, "splitType", "EQUAL",
+                        "participants", Map.of(1, 0, 2, 0))));
     }
 
     @Test
@@ -178,5 +178,31 @@ class GroupIntegrationTest {
         mvc.perform(as(1L, get("/groups/" + groupId + "/expenses")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void addingAnUnknownUserIsRejectedWithoutTouchingTheGroup() throws Exception {
+        long groupId = createGroupAs(1L, "Unknown user");
+        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST)).when(users).idForUsername("ghost");
+
+        mvc.perform(as(1L, post("/groups/" + groupId + "/members")).contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("username", "ghost"))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(as(1L, get("/groups/" + groupId + "/members")))
+                .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void memberLookupDoesNotHoldADatabaseConnection() throws Exception {
+        long groupId = createGroupAs(1L, "No open transaction");
+        when(users.idForUsername("u2")).thenAnswer(inv -> {
+            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+            return 2L;
+        });
+
+        mvc.perform(as(1L, post("/groups/" + groupId + "/members")).contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("username", "u2"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.userId").value(2));
     }
 }

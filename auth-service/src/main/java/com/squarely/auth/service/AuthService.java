@@ -5,10 +5,7 @@ import com.squarely.auth.domain.RefreshToken;
 import com.squarely.auth.domain.User;
 import com.squarely.auth.repo.RefreshTokenRepository;
 import com.squarely.auth.repo.UserRepository;
-import com.squarely.common.events.Events;
-import com.squarely.common.events.Topics;
 import com.squarely.common.security.JwtService;
-import com.squarely.outbox.Outbox;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -35,19 +32,17 @@ public class AuthService {
     private final PasswordEncoder encoder;
     private final JwtService jwt;
     private final LoginThrottle throttle;
-    private final Outbox outbox;
     private final Duration refreshTtl;
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(UserRepository userRepository, RefreshTokenRepository refreshTokens,
-            PasswordEncoder encoder, JwtService jwt, LoginThrottle throttle, Outbox outbox,
+            PasswordEncoder encoder, JwtService jwt, LoginThrottle throttle,
             @Value("${security.jwt.refresh-ttl:P30D}") Duration refreshTtl) {
         this.userRepository = userRepository;
         this.refreshTokens = refreshTokens;
         this.encoder = encoder;
         this.jwt = jwt;
         this.throttle = throttle;
-        this.outbox = outbox;
         this.refreshTtl = refreshTtl;
     }
 
@@ -137,7 +132,6 @@ public class AuthService {
                 .toList();
     }
 
-    /** Change the caller's username and announce it so denormalized copies (e.g. group members) follow. */
     @Transactional
     public UserView rename(long userId, RenameRequest req) {
         User user = userRepository.findById(userId)
@@ -151,7 +145,6 @@ public class AuthService {
         } catch (DataIntegrityViolationException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already taken");
         }
-        outbox.append(Topics.USER_RENAMED, Long.toString(userId), new Events.UserRenamed(userId, req.username()));
         return new UserView(user.getId(), user.getEmail(), user.getUsername(), user.getDisplayName());
     }
 

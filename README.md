@@ -52,8 +52,7 @@ flowchart TD
     expenses -- "username lookup" --> auth
 
     expenses -- "expense.added<br/>payment.claimed / acknowledged / disputed" --> kafka
-    auth -- "user.renamed" --> kafka
-    kafka --> notif & expenses
+    kafka --> notif
 ```
 
 Two shared modules, neither deployable: `common` (JWT issue/validate, resource-server
@@ -103,7 +102,7 @@ compose infra, start only the infra containers and point the service at them via
 | ------------------------ | ---------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **discovery-service**    | 8761                   | in-memory registry                                        | Eureka server. Everything registers here; the gateway resolves `lb://` through it                                                                                        |
 | **gateway-service**      | 8080                   | stateless                                                 | Single public entrypoint: path-prefix routes, CORS, Redis leaky-bucket rate limit keyed on the JWT subject (IP only for anonymous callers), fail-closed                  |
-| **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup, emits `user.renamed` |
+| **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup |
 | **expenses-service**     | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`, `ledger_entries`, `settlements` | Groups, membership, split calculation (equal/exact/percent/shares), append-only ledger, balances, debt simplification, settlement state machine, idempotency, optimistic locking |
 | **notification-service** | 8084 → 8080            | `notifications`, `recurring_rules`, `payment_obligations` | Kafka consumers, recurring-bill scheduler, in-app notifications, SSE stream                                                                                              |
 
@@ -136,7 +135,6 @@ and none is sent if the transaction rolls back.
 | Topic                  | Producer | Consumer(s)  | Purpose                                                                                                    |
 | ---------------------- | -------- | ------------ | ---------------------------------------------------------------------------------------------------------- |
 | `expense.added`        | expenses | notification | Participants notified                                                                                      |
-| `user.renamed`         | auth     | expenses     | Auth is the source of truth for handles; expenses keeps its denormalized `group_members.username` in step  |
 | `payment.claimed`      | expenses | notification | Payer says "I've paid" → receiver asked to confirm                                                         |
 | `payment.acknowledged` | expenses | notification | Receiver confirms → ledger entry written in the same transaction                                           |
 | `payment.disputed`     | expenses | notification | Receiver rejects the claim → payer notified                                                                |
@@ -176,6 +174,12 @@ exist without the other. Kafka only carries the notification.
 balances and ledger, only the payer can open a settlement, and only the creditor can reverse
 an entry. Group settlements also accept someone who has left but still has entries in that
 group's ledger, otherwise their debts could never be cleared.
+
+**User IDs are stored, names are looked up.** A username lives only in auth-service. Expenses
+stores and returns user IDs, and the frontend resolves them to names in batches (`users.ts`),
+so a rename has nothing to update. The one synchronous call is adding a member, which needs
+the ID for a username: it runs outside any transaction, gives up within 3 seconds, and returns
+a 503.
 
 **Settlement is a state machine, not a status flag.** create → claim → acknowledge/dispute
 routes through `SettlementStateMachine`. Acknowledging an already-settled payment is a 409;

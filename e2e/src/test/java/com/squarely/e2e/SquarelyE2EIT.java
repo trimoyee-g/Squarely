@@ -104,10 +104,10 @@ class SquarelyE2EIT {
         System.out.println("== add equally-split expense (Priya pays 3000) ==");
         JsonNode exp = call(EXPENSES, "/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
                 "description", "Hotel", "category", "TRAVEL", "amount", 3000, "currency", "INR",
-                "paidBy", handle(priyaEmail), "splitType", "EQUAL",
-                "participants", Map.of(handle(priyaEmail), 0, handle(rahulEmail), 0)), null, 201).body;
+                "paidBy", priyaId, "splitType", "EQUAL",
+                "participants", Map.of(priyaId, 0, rahulId, 0)), null, 201).body;
         assertEquals(0, new java.math.BigDecimal("1500.00").compareTo(
-                exp.get("splits").get(handle(rahulEmail)).decimalValue()), "Rahul owes 1500");
+                exp.get("splits").get(String.valueOf(rahulId)).decimalValue()), "Rahul owes 1500");
 
         System.out.println("== balances include the expense immediately ==");
         JsonNode owed = call(EXPENSES, "/balances/group/" + gid, "GET", tok, null, null, 200).body;
