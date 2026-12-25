@@ -1,19 +1,19 @@
 package com.squarely.auth;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.squarely.auth.domain.User;
 import com.squarely.auth.repo.UserRepository;
 import com.squarely.common.security.JwtService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -35,7 +35,7 @@ class AuthIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     // Real Redis, because LoginThrottle fails closed: with no Redis to reach, every login
     // here would be a 503. A mock would hide exactly the coupling this test exists to prove.
@@ -149,7 +149,7 @@ class AuthIntegrationTest {
 
     @Test
     void refreshRotatesSoOldTokenCannotBeReused() throws Exception {
-        String oldRefresh = signup("carol@example.com").get("refreshToken").asText();
+        String oldRefresh = signup("carol@example.com").get("refreshToken").asString();
 
         // First use rotates it and returns a fresh pair.
         mvc.perform(post("/auth/refresh").contentType(MediaType.APPLICATION_JSON)
@@ -167,12 +167,12 @@ class AuthIntegrationTest {
                         .content(body(Map.of("refreshToken", token))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        return json.readTree(res).get("refreshToken").asText();
+        return json.readTree(res).get("refreshToken").asString();
     }
 
     @Test
     void reuseOfRotatedTokenKillsTheWholeFamily() throws Exception {
-        String a = signup("mallory@example.com").get("refreshToken").asText();
+        String a = signup("mallory@example.com").get("refreshToken").asString();
         String b = refreshOk(a);   // legit rotation: A -> B, A now revoked
 
         // Attacker replays the leaked, already-rotated A. Reuse detected -> 401.
@@ -189,7 +189,7 @@ class AuthIntegrationTest {
 
     @Test
     void concurrentRefreshWithSameTokenIssuesExactlyOnePair() throws Exception {
-        String refresh = signup("eve@example.com").get("refreshToken").asText();
+        String refresh = signup("eve@example.com").get("refreshToken").asString();
 
         int threads = 8;
         var start = new java.util.concurrent.CountDownLatch(1);

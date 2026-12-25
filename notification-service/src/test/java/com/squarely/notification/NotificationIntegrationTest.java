@@ -1,22 +1,22 @@
 package com.squarely.notification;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Events;
 import com.squarely.common.security.JwtService;
 import com.squarely.notification.events.EventHandler;
 import com.squarely.notification.repo.Repos.NotificationRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -43,7 +43,7 @@ class NotificationIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Container
     @ServiceConnection(name = "redis")
@@ -55,7 +55,7 @@ class NotificationIntegrationTest {
     @Autowired NotificationRepository notifications;
     @Autowired ObjectMapper json;
     @Autowired StringRedisTemplate redis;
-    @SpyBean EventHandler handler;
+    @MockitoSpyBean EventHandler handler;
 
     private MockHttpServletRequestBuilder as(long userId, MockHttpServletRequestBuilder b) {
         return b.header("Authorization", "Bearer " + jwt.generateAccessToken(userId, "u" + userId + "@x.com"));
@@ -80,7 +80,7 @@ class NotificationIntegrationTest {
 
         String list = mvc.perform(as(30L, get("/notifications")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        long notifId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(list).get(0).get("id").asLong();
+        long notifId = new tools.jackson.databind.ObjectMapper().readTree(list).get(0).get("id").asLong();
 
         mvc.perform(as(30L, post("/notifications/" + notifId + "/read")))
                 .andExpect(status().isNoContent());

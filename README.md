@@ -10,8 +10,8 @@ ledger of who owes whom. Settling isn't one person clicking "paid": the payer cl
 receiver confirms or disputes it, and only then does the balance clear.
 
 [![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk)](https://openjdk.org/projects/jdk/17/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.5-green?style=flat-square&logo=springboot)](https://spring.io/projects/spring-boot)
-[![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2023.0.3-6DB33F?style=flat-square&logo=spring)](https://spring.io/projects/spring-cloud)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.1-green?style=flat-square&logo=springboot)](https://spring.io/projects/spring-boot)
+[![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2026.0.1-6DB33F?style=flat-square&logo=spring)](https://spring.io/projects/spring-cloud)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org)
 [![React](https://img.shields.io/badge/React-18-blue?style=flat-square&logo=react)](https://react.dev)
@@ -110,7 +110,7 @@ terminates CORS.
 
 ## Tech Stack
 
-**Backend** — Java 17 · Spring Boot 3.3.5 · Spring Cloud 2023.0.3 (Gateway +
+**Backend** — Java 17 · Spring Boot 4.2.1 · Spring Cloud 2026.0.1 (Gateway +
 OpenFeign) · Spring Security with JJWT (symmetric HMAC; the secret's length picks
 HS256/384/512) · Spring Data JPA · Flyway (`ddl-auto: validate` — Flyway owns the schema) ·
 Redis 7 · PostgreSQL 16 · Maven multi-module · Lombok.

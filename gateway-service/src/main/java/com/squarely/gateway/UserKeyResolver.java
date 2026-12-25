@@ -73,7 +73,7 @@ public class UserKeyResolver implements KeyResolver {
     }
 
     /**
-     * Honours X-Forwarded-For via forward-headers-strategy, so a proxy in front of
+     * Honours X-Forwarded-For via server.request.header.forwarded.strategy, so a proxy in front of
      * the
      * gateway doesn't collapse every client into one bucket.
      * header is client-supplied and spoofable unless a proxy you control
