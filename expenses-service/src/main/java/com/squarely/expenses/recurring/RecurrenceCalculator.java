@@ -1,6 +1,6 @@
-package com.squarely.notification.recurring;
+package com.squarely.expenses.recurring;
 
-import com.squarely.notification.domain.RecurringRule.Cadence;
+import com.squarely.expenses.recurring.domain.RecurringRule.Cadence;
 
 import java.time.LocalDate;
 

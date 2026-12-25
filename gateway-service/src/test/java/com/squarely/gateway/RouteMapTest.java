@@ -29,8 +29,8 @@ class RouteMapTest {
             "/personal-debts/1,         expenses",
             "/ledger/entries,           expenses",
             "/notifications,            notification",
-            "/recurring/1,              notification",
-            "/obligations/1,            notification",
+            "/recurring/1,              expenses",
+            "/obligations/1,            expenses",
     })
     void routesToOwningService(String path, String expectedRouteId) {
         assertThat(routeIdFor(path)).isEqualTo(expectedRouteId);

@@ -3,14 +3,8 @@ package com.squarely.notification;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Events;
 import com.squarely.common.security.JwtService;
-import com.squarely.notification.domain.PaymentObligation.Status;
-import com.squarely.notification.domain.RecurringRule;
-import com.squarely.notification.domain.RecurringRule.Cadence;
 import com.squarely.notification.events.EventHandler;
 import com.squarely.notification.repo.Repos.NotificationRepository;
-import com.squarely.notification.repo.Repos.ObligationRepository;
-import com.squarely.notification.repo.Repos.RecurringRuleRepository;
-import com.squarely.notification.service.RecurringService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -18,7 +12,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -30,8 +23,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.Duration;
-import java.time.LocalDate;
-import java.util.List;
 import java.util.Map;
 
 import static org.awaitility.Awaitility.await;
@@ -42,9 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
- * Integration slice for notifications against real Postgres. Proves the DB-enforced
- * uq_obligation_rule_due idempotency (a re-run tick can't duplicate an obligation) and
- * the Redis stream → EventConsumer → EventHandler → DB path, including retries.
+ * Integration slice for notifications against real Postgres and Redis. Proves the Redis stream → EventConsumer → EventHandler → DB path, including retries.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -63,9 +52,6 @@ class NotificationIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired JwtService jwt;
-    @Autowired RecurringService recurring;
-    @Autowired ObligationRepository obligations;
-    @Autowired RecurringRuleRepository rules;
     @Autowired NotificationRepository notifications;
     @Autowired ObjectMapper json;
     @Autowired StringRedisTemplate redis;
@@ -73,28 +59,6 @@ class NotificationIntegrationTest {
 
     private MockHttpServletRequestBuilder as(long userId, MockHttpServletRequestBuilder b) {
         return b.header("Authorization", "Bearer " + jwt.generateAccessToken(userId, "u" + userId + "@x.com"));
-    }
-
-    /**
-     * Re-running the tick for the same (rule, due) through the real service + Postgres
-     * must not duplicate the obligation and must NOT throw. generateUpcoming's check-first
-     * guard skips the existing row; uq_obligation_rule_due is the backstop.
-     */
-    @Test
-    void reRunTickForSameDueDateIsIdempotent() {
-        LocalDate today = LocalDate.now();
-        RecurringRule rule = recurring.createRule(new RecurringRule(5L, 10L, "Rent", "housing",
-                new BigDecimal("1000.00"), "INR", Cadence.MONTHLY, null, today, List.of(10L, 11L)));
-
-        recurring.tick(today);   // generates the obligation for `today`, advances the rule
-
-        // Force the same (rule, due) to be processed again.
-        RecurringRule fresh = rules.findById(rule.getId()).orElseThrow();
-        fresh.setNextDueDate(today);
-        rules.save(fresh);
-
-        assertDoesNotThrow(() -> recurring.tick(today));
-        assertEquals(1, obligations.findByRecurringRuleIdInOrderByDueDateAsc(List.of(rule.getId())).size());
     }
 
     @Test
@@ -195,44 +159,5 @@ class NotificationIntegrationTest {
         publish(expense(2L, 64L));
 
         awaitNotifications(64L, 2);
-    }
-
-    private static String ruleJson(String dateField, long debtorId, long creditorId) {
-        return """
-                {"description":"Rent","category":"RENT","amount":1000,"currency":"INR","cadence":"MONTHLY",
-                 "%s":"%s","memberUserIds":[%d,%d]}""".formatted(dateField, LocalDate.now(), debtorId, creditorId);
-    }
-
-    @Test
-    void ruleCannotBeCreatedBetweenTwoOtherPeople() throws Exception {
-        mvc.perform(as(42L, post("/recurring")).contentType(MediaType.APPLICATION_JSON)
-                        .content(ruleJson("firstDueDate", 40, 41)))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void ruleCannotBeEditedIntoOneBetweenTwoOtherPeople() throws Exception {
-        long id = recurring.createRule(new RecurringRule(null, 40L, "Rent", "RENT",
-                new BigDecimal("1000.00"), "INR", Cadence.MONTHLY, null, LocalDate.now(), List.of(40L, 41L))).getId();
-
-        mvc.perform(as(40L, patch("/recurring/" + id)).contentType(MediaType.APPLICATION_JSON)
-                        .content(ruleJson("nextDueDate", 41, 42)))
-                .andExpect(status().isForbidden());
-        assertEquals(List.of(40L, 41L), List.copyOf(rules.findById(id).orElseThrow().getMemberUserIds()));
-    }
-
-    @Test
-    void onlyAPartyToTheBillCanSettleIt() throws Exception {
-        LocalDate today = LocalDate.now();
-        RecurringRule rule = recurring.createRule(new RecurringRule(null, 50L, "Wi-Fi", "bills",
-                new BigDecimal("500.00"), "INR", Cadence.MONTHLY, null, today, List.of(50L, 51L)));
-        recurring.tick(today);
-        long id = obligations.findByRecurringRuleIdInOrderByDueDateAsc(List.of(rule.getId())).get(0).getId();
-
-        mvc.perform(as(52L, post("/obligations/" + id + "/settle"))).andExpect(status().isForbidden());
-        assertEquals(Status.DUE, obligations.findById(id).orElseThrow().getStatus());
-
-        mvc.perform(as(50L, post("/obligations/" + id + "/settle"))).andExpect(status().isNoContent());
-        assertEquals(Status.SETTLED, obligations.findById(id).orElseThrow().getStatus());
     }
 }

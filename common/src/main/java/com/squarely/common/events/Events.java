@@ -2,6 +2,7 @@ package com.squarely.common.events;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Map;
 
 /** The event contract between services: one Redis stream, each entry a type and a JSON payload. */
@@ -16,6 +17,7 @@ public final class Events {
     public static final String PAYMENT_CLAIMED = "payment.claimed";
     public static final String PAYMENT_ACKNOWLEDGED = "payment.acknowledged";
     public static final String PAYMENT_DISPUTED = "payment.disputed";
+    public static final String BILL_REMINDER = "bill.reminder";
 
     /** Published by expenses-service when an expense is created. Notify consumes it. */
     public record ExpenseAdded(
@@ -56,4 +58,15 @@ public final class Events {
             long disputedByUserId,
             String reason,
             Instant disputedAt) {}
+
+    /** Published by expenses-service when a recurring bill is generated, comes due or goes overdue. */
+    public record BillReminder(
+            long obligationId,
+            String status,     // UPCOMING, DUE or OVERDUE
+            long debtorId,
+            long creditorId,
+            String description,
+            BigDecimal amount,
+            String currency,
+            LocalDate dueDate) {}
 }

@@ -1,4 +1,4 @@
-package com.squarely.notification.domain;
+package com.squarely.expenses.recurring.domain;
 
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -25,6 +25,12 @@ public class PaymentObligation {
     @Column(name = "recurring_rule_id", nullable = false)
     private Long recurringRuleId;
 
+    @Column(name = "debtor_id", nullable = false)
+    private Long debtorId;
+
+    @Column(name = "creditor_id", nullable = false)
+    private Long creditorId;
+
     @Column(name = "due_date", nullable = false)
     private LocalDate dueDate;
 
@@ -42,9 +48,6 @@ public class PaymentObligation {
     @Column(nullable = false)
     private Status status = Status.UPCOMING;
 
-    /** The expenses-service Settlement created when this obligation was settled, if any.
-     *  Cross-service reference — no FK, just an id the frontend can resolve. */
-    @Setter
     @Column(name = "settlement_id")
     private Long settlementId;
 
@@ -53,12 +56,18 @@ public class PaymentObligation {
 
     public enum Status { UPCOMING, DUE, OVERDUE, SETTLED }
 
-    public PaymentObligation(Long recurringRuleId, LocalDate dueDate, BigDecimal amount,
-                             String currency, String description) {
-        this.recurringRuleId = recurringRuleId;
+    public PaymentObligation(RecurringRule rule, LocalDate dueDate) {
+        this.recurringRuleId = rule.getId();
+        this.debtorId = rule.getDebtorId();
+        this.creditorId = rule.getCreditorId();
         this.dueDate = dueDate;
-        this.amount = amount;
-        this.currency = currency;
-        this.description = description;
+        this.amount = rule.getAmount();
+        this.currency = rule.getCurrency();
+        this.description = rule.getDescription();
+    }
+
+    public void settleWith(long settlementId) {
+        this.status = Status.SETTLED;
+        this.settlementId = settlementId;
     }
 }

@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Full end-to-end test: brings up the entire stack (Postgres, Redis and all
  * services) via the real docker-compose, then drives the cross-service flow over HTTP —
  * signup → group → expense → balances/simplify → settlement handshake →
- * notifications (Redis stream) → personal debt → recurring tick. This is the only layer that
+ * notifications (Redis stream) → personal debt → recurring bill. This is the only layer that
  * exercises the event stream from the real producer to the real consumer.
  *
  * Runs on `mvn -f e2e/pom.xml verify` (failsafe). Skips itself if Docker is unavailable.
@@ -158,15 +158,29 @@ class SquarelyE2EIT {
         assertTrue(pd.get("groupId").isNull(), "personal debt has no group");
 
         System.out.println("== recurring rule + tick ==");
-        long ruleId = call(NOTIFY, "/recurring", "POST", priyaTok, Map.of(
-                "groupId", gid, "description", "Flat Rent", "category", "RENT", "amount", 20000, "currency", "INR",
-                "cadence", "MONTHLY", "firstDueDate", java.time.LocalDate.now().toString(),
-                "memberUserIds", java.util.List.of(priyaId, rahulId)), null, 201).body.get("id").asLong();
-        call(NOTIFY, "/recurring/run", "POST", priyaTok, null, null, 204);
-        JsonNode obs = call(NOTIFY, "/obligations", "GET", priyaTok, null, null, 200).body;
-        boolean generated = false;
-        for (JsonNode o : obs) if (o.get("recurringRuleId").asLong() == ruleId) generated = true;
-        assertTrue(generated, "recurring tick generated an obligation");
+        long ruleId = call(EXPENSES, "/recurring", "POST", priyaTok, Map.of(
+                "debtorId", rahulId, "creditorId", priyaId, "description", "Flat Rent", "category", "RENT", "amount", 20000, "currency", "INR",
+                "cadence", "MONTHLY", "firstDueDate", java.time.LocalDate.now().toString()), null, 201).body.get("id").asLong();
+        call(EXPENSES, "/recurring/run", "POST", priyaTok, null, null, 204);
+        JsonNode obs = call(EXPENSES, "/obligations", "GET", priyaTok, null, null, 200).body;
+        Long billId = null;
+        for (JsonNode o : obs) if (o.get("recurringRuleId").asLong() == ruleId) billId = o.get("id").asLong();
+        assertNotNull(billId, "recurring tick generated an obligation");
+        for (String who : new String[] {priyaTok, rahulTok}) {
+            pollUntil(() -> typesOf(call(NOTIFY, "/notifications", "GET", who, null, null, 200).body)
+                    .contains("PAYMENT_DUE") ? true : null, 45, "bill reminder");
+        }
+
+        System.out.println("== pay the recurring bill ==");
+        long owedBefore = call(EXPENSES, "/balances/me", "GET", rahulTok, null, null, 200).body.get("totalOwed").asLong();
+        String settleBill = "/obligations/" + billId + "/settle";
+        assertEquals(403, call(EXPENSES, settleBill, "POST", priyaTok, null, null, null).status);
+        long billSettlement = call(EXPENSES, settleBill, "POST", rahulTok, null, null, 200).body.get("id").asLong();
+        assertEquals(billSettlement, call(EXPENSES, settleBill, "POST", rahulTok, null, null, 200).body.get("id").asLong());
+        call(EXPENSES, "/settlements/" + billSettlement + "/claim", "POST", rahulTok, null, null, 200);
+        call(EXPENSES, "/settlements/" + billSettlement + "/acknowledge", "POST", priyaTok, null, null, 200);
+        assertEquals(owedBefore, call(EXPENSES, "/balances/me", "GET", rahulTok, null, null, 200).body.get("totalOwed").asLong(),
+                "paying a bill leaves other balances unchanged");
 
         System.out.println("\n==== FULL E2E PASSED ====");
     }

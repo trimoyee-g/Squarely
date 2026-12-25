@@ -1,4 +1,4 @@
-package com.squarely.notification.service;
+package com.squarely.expenses.recurring.service;
 
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -15,8 +15,6 @@ public class RecurringScheduler {
         this.recurring = recurring;
     }
 
-    // ponytail: single @Scheduled cron. Move to Quartz + a DB lock only when you run
-    // multiple replicas and need exactly-once firing across them.
     @Scheduled(cron = "${recurring.tick-cron:0 0 6 * * *}")   // 06:00 daily
     public void dailyTick() {
         recurring.tick(LocalDate.now());

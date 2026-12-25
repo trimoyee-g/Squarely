@@ -36,12 +36,12 @@ export type Cadence = "WEEKLY" | "MONTHLY" | "CUSTOM";
 export type ObligationStatus = "UPCOMING" | "DUE" | "OVERDUE" | "SETTLED";
 
 export interface RecurringRule {
-  id: number; groupId: number | null; createdBy: number; description: string; category: string;
+  id: number; createdBy: number; debtorId: number; creditorId: number; description: string; category: string;
   amount: number; currency: string; cadence: Cadence; intervalDays: number | null;
-  nextDueDate: string; memberUserIds: number[]; active: boolean;
+  nextDueDate: string; active: boolean;
 }
 
 export interface PaymentObligation {
-  id: number; recurringRuleId: number; dueDate: string; amount: number;
+  id: number; recurringRuleId: number; debtorId: number; creditorId: number; dueDate: string; amount: number;
   currency: string; description: string; status: ObligationStatus; settlementId: number | null;
 }

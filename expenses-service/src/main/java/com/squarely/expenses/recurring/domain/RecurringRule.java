@@ -1,4 +1,4 @@
-package com.squarely.notification.domain;
+package com.squarely.expenses.recurring.domain;
 
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -9,7 +9,6 @@ import lombok.Setter;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.List;
 
 /** A recurring obligation like rent or maintenance. The scheduler generates the next
  *  {@link PaymentObligation} from this and advances {@code nextDueDate}. */
@@ -22,11 +21,14 @@ public class RecurringRule {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "group_id")
-    private Long groupId;
-
     @Column(name = "created_by", nullable = false)
     private Long createdBy;
+
+    @Column(name = "debtor_id", nullable = false)
+    private Long debtorId;
+
+    @Column(name = "creditor_id", nullable = false)
+    private Long creditorId;
 
     @Column(nullable = false)
     private String description;
@@ -52,12 +54,6 @@ public class RecurringRule {
     @Column(name = "next_due_date", nullable = false)
     private LocalDate nextDueDate;
 
-    /** Who shares this recurring cost. */
-    @ElementCollection(fetch = FetchType.EAGER)
-    @CollectionTable(name = "recurring_rule_members", joinColumns = @JoinColumn(name = "rule_id"))
-    @Column(name = "user_id")
-    private List<Long> memberUserIds;
-
     @Setter
     @Column(nullable = false)
     private boolean active = true;
@@ -67,26 +63,20 @@ public class RecurringRule {
 
     public enum Cadence { WEEKLY, MONTHLY, CUSTOM }
 
-    public RecurringRule(Long groupId, Long createdBy, String description, String category,
+    public RecurringRule(Long createdBy, Long debtorId, Long creditorId, String description, String category,
                          BigDecimal amount, String currency, Cadence cadence, Integer intervalDays,
-                         LocalDate firstDueDate, List<Long> memberUserIds) {
-        this.groupId = groupId;
+                         LocalDate firstDueDate) {
         this.createdBy = createdBy;
-        this.description = description;
-        this.category = category;
-        this.amount = amount;
-        this.currency = currency;
-        this.cadence = cadence;
-        this.intervalDays = intervalDays;
-        this.nextDueDate = firstDueDate;
-        this.memberUserIds = memberUserIds;
+        applyUpdate(debtorId, creditorId, description, category, amount, currency, cadence, intervalDays, firstDueDate);
     }
 
-    /** Edits everything except id/groupId/createdBy/active — those are identity/ownership,
-     *  not editable fields. Obligations already generated keep their original amounts;
+    /** Edits everything except id/createdBy/active — those are identity/ownership,
+     *  not editable fields. Obligations already generated keep their original amounts and people;
      *  this only affects what the next tick generates. */
-    public void applyUpdate(String description, String category, BigDecimal amount, String currency,
-                            Cadence cadence, Integer intervalDays, LocalDate nextDueDate, List<Long> memberUserIds) {
+    public void applyUpdate(Long debtorId, Long creditorId, String description, String category, BigDecimal amount,
+                            String currency, Cadence cadence, Integer intervalDays, LocalDate nextDueDate) {
+        this.debtorId = debtorId;
+        this.creditorId = creditorId;
         this.description = description;
         this.category = category;
         this.amount = amount;
@@ -94,6 +84,5 @@ public class RecurringRule {
         this.cadence = cadence;
         this.intervalDays = intervalDays;
         this.nextDueDate = nextDueDate;
-        this.memberUserIds = memberUserIds;
     }
 }

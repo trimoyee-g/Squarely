@@ -46,10 +46,10 @@ public class LedgerEntry {
 
     /** What caused this entry, for idempotency + audit. */
     @Column(name = "ref_type", nullable = false)
-    private String refType;             // EXPENSE | SETTLEMENT | MANUAL | REVERSAL
+    private String refType;             // EXPENSE | SETTLEMENT | MANUAL | REVERSAL | OBLIGATION
 
     @Column(name = "ref_id")
-    private Long refId;                 // expenseId / settlementId / reversed-entry id
+    private Long refId;                 // expenseId / settlementId / reversed-entry id / bill id
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();

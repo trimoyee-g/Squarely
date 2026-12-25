@@ -12,6 +12,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -80,6 +81,22 @@ class EventHandlerTest {
 
         verify(notifications).notify(eq("1-0"), eq(1L), eq("PAYMENT_DISPUTED"), contains("wrong amount"),
                 eq("SETTLEMENT"), eq(9L));
+        verifyNoMoreInteractions(notifications);
+    }
+
+    @Test
+    void billRemindersGoToBothPeople() throws Exception {
+        for (String status : new String[] {"UPCOMING", "DUE", "OVERDUE"}) {
+            handle(Events.BILL_REMINDER, new Events.BillReminder(7L, status, 1L, 2L, "Rent",
+                    new BigDecimal("1000.00"), "INR", LocalDate.of(2026, 1, 10)));
+        }
+
+        for (long userId : new long[] {1L, 2L}) {
+            verify(notifications).notify("1-0", userId, "PAYMENT_DUE",
+                    "Upcoming: Rent (INR 1000.00) due 2026-01-10", "OBLIGATION", 7L);
+            verify(notifications).notify("1-0", userId, "PAYMENT_DUE", "Due today: Rent (INR 1000.00)", "OBLIGATION", 7L);
+            verify(notifications).notify("1-0", userId, "PAYMENT_OVERDUE", "Overdue: Rent (INR 1000.00)", "OBLIGATION", 7L);
+        }
         verifyNoMoreInteractions(notifications);
     }
 

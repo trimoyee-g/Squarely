@@ -1,9 +1,9 @@
-package com.squarely.notification.api;
+package com.squarely.expenses.recurring.api;
 
 import com.squarely.common.security.AuthContext;
-import com.squarely.notification.api.Dtos.*;
-import com.squarely.notification.domain.RecurringRule;
-import com.squarely.notification.service.RecurringService;
+import com.squarely.expenses.ledger.api.Dtos.SettlementView;
+import com.squarely.expenses.recurring.api.Dtos.*;
+import com.squarely.expenses.recurring.service.RecurringService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -23,23 +23,17 @@ public class RecurringController {
     @PostMapping("/recurring")
     @ResponseStatus(HttpStatus.CREATED)
     public RuleView create(@Valid @RequestBody CreateRecurringRuleRequest req) {
-        RecurringRule rule = new RecurringRule(req.groupId(), AuthContext.userId(), req.description(),
-                req.category(), req.amount(), req.currency().toUpperCase(), req.cadence(),
-                req.intervalDays(), req.firstDueDate(), req.memberUserIds());
-        return RuleView.of(service.createRule(rule));
+        return service.createRule(AuthContext.userId(), req);
     }
 
     @GetMapping("/recurring")
     public List<RuleView> myRules() {
-        return service.rulesOf(AuthContext.userId()).stream().map(RuleView::of).toList();
+        return service.rulesOf(AuthContext.userId());
     }
 
     @PatchMapping("/recurring/{id}")
     public RuleView update(@PathVariable long id, @Valid @RequestBody UpdateRecurringRuleRequest req) {
-        RecurringRule updated = service.updateRule(id, AuthContext.userId(), req.description(), req.category(),
-                req.amount(), req.currency().toUpperCase(), req.cadence(), req.intervalDays(),
-                req.nextDueDate(), req.memberUserIds());
-        return RuleView.of(updated);
+        return service.updateRule(id, AuthContext.userId(), req);
     }
 
     @DeleteMapping("/recurring/{id}")
@@ -50,13 +44,13 @@ public class RecurringController {
 
     @GetMapping("/obligations")
     public List<ObligationView> myObligations() {
-        return service.obligationsFor(AuthContext.userId()).stream().map(ObligationView::of).toList();
+        return service.obligationsOf(AuthContext.userId());
     }
 
+    /** Safe to repeat: a bill gets one settlement, and later calls return it. */
     @PostMapping("/obligations/{id}/settle")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void settle(@PathVariable long id, @RequestBody(required = false) SettleObligationRequest req) {
-        service.settle(id, AuthContext.userId(), req == null ? null : req.settlementId());
+    public SettlementView settle(@PathVariable long id) {
+        return service.settle(id, AuthContext.userId());
     }
 
     /** Manual tick for demo/testing; production runs it daily via {@code RecurringScheduler}. */
