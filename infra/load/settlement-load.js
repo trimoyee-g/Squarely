@@ -3,7 +3,7 @@
 // Run:  k6 run infra/load/settlement-load.js        (stack must be up: docker compose up -d)
 //
 // Measured path is the real one: gateway -> Eureka LB -> expenses-service -> Postgres, with JWT
-// auth and the Redis rate limiter in front. Kafka publish happens after commit, so the
+// auth and the Redis rate limiter in front. The Redis stream publish happens after commit, so the
 // PaymentClaimed/PaymentAcknowledged sends are included in the write latency too.
 //
 // Rate limiting shapes the test: the gateway allows 20 req/s PER USER. One iteration costs the
@@ -134,7 +134,7 @@ export default function (data) {
 
   const id = created.json('id');
 
-  // 2. Claim (payer asserts "I've paid") -- optimistic-locked transition + Kafka publish.
+  // 2. Claim (payer asserts "I've paid") -- optimistic-locked transition + event publish.
   const claimed = post(`${GATEWAY}/settlements/${id}/claim`, { utr: `UTR${id}` }, payer.token);
   claimLatency.add(claimed.timings.duration);
   if (claimed.status === 429) { rateLimited.add(1); return; }

@@ -17,6 +17,9 @@ public class Notification {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "event_id")
+    private String eventId;
+
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
@@ -38,7 +41,8 @@ public class Notification {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
-    public Notification(Long userId, String type, String message, String refType, Long refId) {
+    public Notification(String eventId, Long userId, String type, String message, String refType, Long refId) {
+        this.eventId = eventId;
         this.userId = userId;
         this.type = type;
         this.message = message;

@@ -12,7 +12,7 @@ receiver confirms or disputes it, and only then does the balance clear.
 [![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.5-green?style=flat-square&logo=springboot)](https://spring.io/projects/spring-boot)
 [![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2023.0.3-6DB33F?style=flat-square&logo=spring)](https://spring.io/projects/spring-cloud)
-[![Apache Kafka](https://img.shields.io/badge/Kafka-3.7-231F20?style=flat-square&logo=apachekafka)](https://kafka.apache.org)
+[![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org)
 [![React](https://img.shields.io/badge/React-18-blue?style=flat-square&logo=react)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
@@ -40,7 +40,7 @@ flowchart TD
     expenses["expenses-service :8082<br/>groups · expenses · balances · settlements"]
     notif["notification-service :8084<br/>recurring bills · notifications"]
 
-    kafka(["Kafka (KRaft)"])
+    redis[("Redis 7<br/>event stream · rate limits · login throttle")]
     pg[("PostgreSQL 16<br/>one instance · 3 DBs, one login each<br/>auth · expenses · notify")]
 
     spa --> gw
@@ -51,15 +51,16 @@ flowchart TD
     auth & expenses & notif --> pg
     expenses -- "username lookup" --> auth
 
-    expenses -- "expense.added<br/>payment.claimed / acknowledged / disputed" --> kafka
-    kafka --> notif
+    expenses -- "expense.added<br/>payment.claimed / acknowledged / disputed" --> redis
+    redis -- "event stream" --> notif
+    gw -. "rate limits" .-> redis
+    auth -. "login throttle" .-> redis
 ```
 
-Two shared modules, neither deployable: `common` (JWT issue/validate, resource-server
-security config, Kafka event contracts, global exception handler) and `outbox` (transactional
-outbox — producers write events to a local table in the same transaction as the change, a
-poller relays them to Kafka). Redis holds only ephemeral counters: the gateway's rate limiter
-buckets and auth-service's failed-login throttle. Nothing durable lives there.
+One shared module, not deployable: `common` (JWT issue/validate, resource-server security
+config, event contracts, global exception handler). Redis holds the event stream, the gateway's
+rate limiter buckets and auth-service's failed-login throttle. Nothing that must survive lives
+there: money and membership are only ever in Postgres.
 
 ## Getting Started
 
@@ -74,7 +75,7 @@ openssl rand -base64 48   # paste into SECURITY_JWT_SECRET
 # and set each *_PASSWORD to its own value; every service has its own database login
 ```
 
-**2. Bring up the whole stack** — infra (Postgres, Redis, Kafka), Eureka, gateway, and the three business services:
+**2. Bring up the whole stack** — infra (Postgres, Redis), Eureka, gateway, and the three business services:
 
 ```bash
 docker compose up --build
@@ -93,8 +94,8 @@ npm run dev            # http://localhost:5173
 
 **Backend dev loop.** `mvn test` runs every module's suite. To run one service against the
 compose infra, start only the infra containers and point the service at them via the
-`SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_PASSWORD` / `SPRING_KAFKA_BOOTSTRAP_SERVERS` env vars (Kafka's host listener is
-`localhost:29092`, Postgres `localhost:5432`).
+`SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_PASSWORD` / `SPRING_DATA_REDIS_HOST` env vars (Postgres is
+`localhost:5432`, Redis `localhost:6379`).
 
 ## Services
 
@@ -104,7 +105,7 @@ compose infra, start only the infra containers and point the service at them via
 | **gateway-service**      | 8080                   | stateless                                                 | Single public entrypoint: path-prefix routes, CORS, Redis leaky-bucket rate limit keyed on the JWT subject (IP only for anonymous callers), fail-closed                  |
 | **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup |
 | **expenses-service**     | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`, `ledger_entries`, `settlements` | Groups, membership, split calculation (equal/exact/percent/shares), append-only ledger, balances, debt simplification, settlement state machine, idempotency, optimistic locking |
-| **notification-service** | 8084 → 8080            | `notifications`, `recurring_rules`, `payment_obligations` | Kafka consumers, recurring-bill scheduler, in-app notifications, SSE stream                                                                                              |
+| **notification-service** | 8084 → 8080            | `notifications`, `recurring_rules`, `payment_obligations` | Event stream consumer, recurring-bill scheduler, in-app notifications, SSE stream                                                                                              |
 
 Clients go through the gateway on `:8080`. The per-service host ports are published for
 direct debugging only — and every service validates its own JWT, so the gateway is **not** a
@@ -115,42 +116,36 @@ trust boundary: it routes, throttles, and terminates CORS.
 **Backend** — Java 17 · Spring Boot 3.3.5 · Spring Cloud 2023.0.3 (Gateway + Eureka +
 LoadBalancer) · Spring Security with JJWT (symmetric HMAC; the secret's length picks
 HS256/384/512) · Spring Data JPA · Flyway (`ddl-auto: validate` — Flyway owns the schema) ·
-Kafka 3.7 (KRaft) · PostgreSQL 16 · Maven multi-module · Lombok.
+Redis 7 · PostgreSQL 16 · Maven multi-module · Lombok.
 
 **Frontend** — React 18 · TypeScript 5.6 · Vite 5 · Tailwind (dark only) · React Router v6 ·
 TanStack Query v5 · Three.js on the landing page, lazy-loaded so the ~470 kB never ships to
 the authenticated app · a hand-rolled `fetch` wrapper that refreshes the access token on 401.
 No global state library, no design system — shared primitives in `ui.tsx` cover every page.
 
-## Kafka Event Bus
+## Event Stream
 
-Topics live in `common`'s `Topics`; consumers lock `spring.json.trusted.packages` to
-`com.squarely.common.events`.
+One Redis stream, `events`. Each entry is a type and a JSON payload; the contracts live in
+`common`'s `Events`.
 
-Every producer publishes through the `outbox` module: the event is written to a local
-`outbox_entries` table inside the same transaction as the change, and a poller relays it to
-Kafka (at-least-once, dead-letters poison rows). No change is ever durable without its event,
-and none is sent if the transaction rolls back.
+| Type                   | Producer | Consumer     | Purpose                                                          |
+| ---------------------- | -------- | ------------ | ---------------------------------------------------------------- |
+| `expense.added`        | expenses | notification | Participants notified                                            |
+| `payment.claimed`      | expenses | notification | Payer says "I've paid" → receiver asked to confirm               |
+| `payment.acknowledged` | expenses | notification | Receiver confirms → ledger entry written in the same transaction |
+| `payment.disputed`     | expenses | notification | Receiver rejects the claim → payer notified                      |
 
-| Topic                  | Producer | Consumer(s)  | Purpose                                                                                                    |
-| ---------------------- | -------- | ------------ | ---------------------------------------------------------------------------------------------------------- |
-| `expense.added`        | expenses | notification | Participants notified                                                                                      |
-| `payment.claimed`      | expenses | notification | Payer says "I've paid" → receiver asked to confirm                                                         |
-| `payment.acknowledged` | expenses | notification | Receiver confirms → ledger entry written in the same transaction                                           |
-| `payment.disputed`     | expenses | notification | Receiver rejects the claim → payer notified                                                                |
-
-> `payment.due` is declared in `Topics` with a matching event record, but nothing ever sends
-> it — dead wiring. Recurring due/overdue notifications are written in-process by
-> notification-service's own scheduler.
+Expenses publishes after its transaction commits and caps the stream at about 10,000 entries.
+Notification polls every second through a consumer group. A failed event is retried after 30
+seconds, up to 5 attempts, then logged and dropped.
 
 ## Project Structure
 
 ```
 Squarely/
-├── pom.xml                  # Maven parent — aggregates common, outbox, and the 5 services
+├── pom.xml                  # Maven parent — aggregates common and the 5 services
 ├── docker-compose.yml       # Full stack: infra + registry + gateway + services
 ├── common/                  # Shared lib: events/ security/ web/ — not deployable
-├── outbox/                  # Shared lib: transactional outbox (append + relay) — not deployable
 ├── discovery-service/       # :8761 — Eureka (@EnableEurekaServer)
 ├── gateway-service/         # :8080 — routes live in application.yml
 ├── auth-service/            # :8081 — api/ domain/ repo/ service/ + Flyway migrations
@@ -168,7 +163,7 @@ a true audit trail.
 
 **An expense and its debts are one transaction.** `addExpense` writes the expense and its
 ledger entries together, so balances are correct the moment the request returns and one can't
-exist without the other. Kafka only carries the notification.
+exist without the other. The event stream only carries the notification.
 
 **A valid token isn't enough; you have to be involved.** Only members can read a group's
 balances and ledger, only the payer can open a settlement, and only the creditor can reverse
@@ -208,20 +203,18 @@ revocation back too, making reuse detection a silent no-op.
 Settling one creates a **real** settlement via the same `POST /settlements`, then
 cross-references the id back onto the obligation. One settlement lifecycle, not two.
 
-**Events publish through a transactional outbox, not a post-commit hook.** A producer can't
-both commit its change and send its Kafka event atomically — publish after commit and a crash
-in between loses the event; publish before and a rollback sends a phantom. The `outbox` module
-closes the gap: `outbox.append(...)` writes the event to a local table in the _same_
-transaction as the change, and `OutboxRelay` polls that table and relays to Kafka, deleting
-each row once the broker acks. Delivery is at-least-once (a crash between ack and delete
-re-sends), which is fine because every consumer is already idempotent. Poison rows — bad
-payload, or `max-attempts` send failures — are dead-lettered (parked with `failed_at`, kept
-for replay) so one bad row can't wedge the queue. Replicas stay off each other's rows with
-`FOR UPDATE SKIP LOCKED`. Remaining ceiling is sub-second latency; swap the poller for
-Debezium CDC if that ever matters.
+**Notifications are allowed to get lost; money isn't.** Events are published after the commit,
+so a rollback never sends one. If Redis is down or the service crashes in that gap, the
+notification is lost and logged, but the expense or settlement still stands. That is a
+deliberate trade: a transactional outbox would close the gap, at the cost of a table, a poller
+and slower delivery, for messages whose content is always visible in the app anyway.
 
-**Kafka for cross-service events, direct calls for same-service work.** Recurring due/overdue
-notifications never leave notification-service, so they're a method call — no topic, no
+**Redelivery can't notify twice.** An event is handled in one transaction, and
+`(event_id, user_id)` is UNIQUE on `notifications`, where the event ID is the stream entry's ID.
+A retry of something already handled is a no-op.
+
+**A stream for cross-service events, direct calls for same-service work.** Recurring due/overdue
+notifications never leave notification-service, so they're a method call — no event, no
 redelivery semantics for something already in the same transaction.
 
 **Gateway routes, it doesn't authenticate.** One public port, explicit path-prefix routes,

@@ -1,8 +1,9 @@
 package com.squarely.expenses.group;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.squarely.common.events.Topics;
+import com.squarely.common.events.Events;
 import com.squarely.common.security.JwtService;
+import com.squarely.expenses.events.EventPublisher;
 import com.squarely.expenses.group.client.UserDirectory;
 import com.squarely.expenses.ledger.service.LedgerService;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,22 +14,24 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.data.domain.Range;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.time.Duration;
+import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
-import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -38,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * HTTP → service → JPA → Postgres slice for groups. Proves the real security filter,
  * the DB-enforced unique(group_id, user_id) member constraint, and that the expense
- * path actually publishes to Kafka (broker mocked — the wire is covered by e2e).
+ * path actually publishes to the Redis stream.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -49,11 +52,18 @@ class GroupIntegrationTest {
     @ServiceConnection
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
 
+    @Container
+    @ServiceConnection(name = "redis")
+    static final GenericContainer<?> redisServer =
+            new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JwtService jwt;
 
-    @MockBean KafkaTemplate<String, Object> kafka;
+    @Autowired StringRedisTemplate redis;
+    @Autowired EventPublisher events;
+    @Autowired TransactionTemplate transaction;
 
     // No auth-service in this slice: fake the directory with the convention username "u{id}".
     @MockBean UserDirectory users;
@@ -108,9 +118,7 @@ class GroupIntegrationTest {
 
     @Test
     void addExpensePersistsSplitsAndPublishesEvent() throws Exception {
-        // Publishing now runs through the outbox: the expense commits with an outbox row, and the
-        // OutboxRelay poll (a scheduled task) sends it shortly after — hence the awaited verify.
-        when(kafka.send(anyString(), anyString(), any())).thenReturn(CompletableFuture.completedFuture(null));
+        redis.delete(Events.STREAM);
         long groupId = createGroupAs(1L, "Dinner");
         mvc.perform(as(1L, post("/groups/" + groupId + "/members")).contentType(MediaType.APPLICATION_JSON)
                         .content(body(Map.of("username", "u2", "role", "MEMBER"))))
@@ -127,8 +135,34 @@ class GroupIntegrationTest {
                 .andExpect(jsonPath("$.splits.1").value(5.00))
                 .andExpect(jsonPath("$.splits.2").value(5.00));
 
-        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
-                verify(kafka).send(eq(Topics.EXPENSE_ADDED), eq(Long.toString(groupId)), any()));
+        var published = streamed();
+        assertEquals(1, published.size());
+        assertEquals(Events.EXPENSE_ADDED, published.get(0).get(Events.TYPE));
+        var event = json.readValue(published.get(0).get(Events.PAYLOAD), Events.ExpenseAdded.class);
+        assertEquals(groupId, event.groupId());
+        assertEquals(java.util.Set.of(1L, 2L), event.splits().keySet());
+    }
+
+    private List<Map<String, String>> streamed() {
+        return redis.<String, String>opsForStream().range(Events.STREAM, Range.unbounded())
+                .stream().map(r -> r.getValue()).toList();
+    }
+
+    @Test
+    void eventIsPublishedOnlyOnceTheTransactionCommits() {
+        redis.delete(Events.STREAM);
+
+        transaction.executeWithoutResult(tx -> {
+            events.publishAfterCommit("rolled.back", Map.of());
+            tx.setRollbackOnly();
+        });
+        assertEquals(List.of(), streamed());
+
+        transaction.executeWithoutResult(tx -> {
+            events.publishAfterCommit("committed", Map.of());
+            assertEquals(List.of(), streamed());
+        });
+        assertEquals("committed", streamed().get(0).get(Events.TYPE));
     }
 
     @Test

@@ -1,0 +1,101 @@
+package com.squarely.notification.events;
+
+import com.squarely.common.events.Events;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.data.domain.Range;
+import org.springframework.data.redis.RedisSystemException;
+import org.springframework.data.redis.connection.stream.Consumer;
+import org.springframework.data.redis.connection.stream.MapRecord;
+import org.springframework.data.redis.connection.stream.PendingMessage;
+import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.connection.stream.StreamOffset;
+import org.springframework.data.redis.connection.stream.StreamReadOptions;
+import org.springframework.data.redis.core.StreamOperations;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.List;
+
+@Component
+public class EventConsumer {
+
+    private static final Logger log = LoggerFactory.getLogger(EventConsumer.class);
+    private static final String GROUP = "notification-service";
+    private static final Consumer CONSUMER = Consumer.from(GROUP, GROUP);
+    private static final int BATCH_SIZE = 100;
+    private static final int MAX_ATTEMPTS = 5;
+
+    private final StreamOperations<String, String, String> stream;
+    private final EventHandler handler;
+    private final Duration retryAfter;
+    private boolean groupReady;
+
+    public EventConsumer(StringRedisTemplate redis, EventHandler handler,
+                         @Value("${events.retry-after:30s}") Duration retryAfter) {
+        this.stream = redis.opsForStream();
+        this.handler = handler;
+        this.retryAfter = retryAfter;
+    }
+
+    @Scheduled(fixedDelayString = "${events.poll-delay:PT1S}")
+    public void poll() {
+        try {
+            if (!groupReady) {
+                createGroup();
+                groupReady = true;
+            }
+            retryFailed();
+            readNew();
+        } catch (RuntimeException e) {
+            groupReady = false;
+            log.warn("Could not read events, retrying: {}", NestedExceptionUtils.getMostSpecificCause(e).toString());
+        }
+    }
+
+    private void createGroup() {
+        try {
+            stream.createGroup(Events.STREAM, ReadOffset.from("0"), GROUP);
+        } catch (RedisSystemException e) {
+            if (!String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage()).contains("BUSYGROUP")) {
+                throw e;
+            }
+        }
+    }
+
+    private void readNew() {
+        List<MapRecord<String, String, String>> batch;
+        do {
+            batch = stream.read(CONSUMER, StreamReadOptions.empty().count(BATCH_SIZE),
+                    StreamOffset.create(Events.STREAM, ReadOffset.lastConsumed()));
+            batch.forEach(this::process);
+        } while (batch.size() == BATCH_SIZE);
+    }
+
+    private void retryFailed() {
+        for (PendingMessage failed : stream.pending(Events.STREAM, GROUP, Range.unbounded(), BATCH_SIZE)) {
+            if (failed.getElapsedTimeSinceLastDelivery().compareTo(retryAfter) < 0) continue;
+            if (failed.getTotalDeliveryCount() >= MAX_ATTEMPTS) {
+                log.error("Giving up on event {} after {} attempts", failed.getId(), failed.getTotalDeliveryCount());
+                stream.acknowledge(Events.STREAM, GROUP, failed.getId());
+            } else {
+                stream.claim(Events.STREAM, GROUP, GROUP, retryAfter, failed.getId()).forEach(this::process);
+            }
+        }
+    }
+
+    private void process(MapRecord<String, String, String> event) {
+        var fields = event.getValue();
+        try {
+            handler.handle(event.getId().getValue(), fields.get(Events.TYPE), fields.get(Events.PAYLOAD));
+        } catch (Exception e) {
+            log.warn("Event {} failed, will retry", event.getId(), e);
+            return;
+        }
+        stream.acknowledge(Events.STREAM, GROUP, event.getId());
+    }
+}

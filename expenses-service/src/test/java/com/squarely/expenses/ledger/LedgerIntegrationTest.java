@@ -10,15 +10,13 @@ import com.squarely.expenses.ledger.domain.LedgerEntry;
 import com.squarely.expenses.ledger.domain.LedgerEntry.EntryType;
 import com.squarely.expenses.ledger.repo.Repos.LedgerRepository;
 import com.squarely.expenses.ledger.repo.Repos.SettlementRepository;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -28,20 +26,19 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
  * Integration slice for ledger + settlements against real Postgres. The point of this
  * layer: prove the DB-enforced idempotency the mocked unit tests can only assume —
- * uq_settlement_idem (replayed key returns the same settlement). Kafka is mocked.
+ * uq_settlement_idem (replayed key returns the same settlement). Redis is
+ * unreachable throughout, so every settlement here also proves a lost event never fails a payment.
  */
 @SpringBootTest
+@TestPropertySource(properties = "spring.data.redis.port=1")
 @AutoConfigureMockMvc
 @Testcontainers
 class LedgerIntegrationTest {
@@ -57,16 +54,6 @@ class LedgerIntegrationTest {
     @Autowired MemberRepository members;
     @Autowired LedgerRepository ledger;
     @Autowired SettlementRepository settlements;
-
-    @MockBean KafkaTemplate<String, Object> kafka;
-
-    @BeforeEach
-    void stubBroker() {
-        // Settlement events go to the outbox and OutboxRelay publishes them on its scheduled poll,
-        // so the mocked broker has to hand the relay a completed future rather than null.
-        when(kafka.send(anyString(), anyString(), any()))
-                .thenReturn(CompletableFuture.completedFuture(null));
-    }
 
     private MockHttpServletRequestBuilder as(long userId, MockHttpServletRequestBuilder b) {
         return b.header("Authorization", "Bearer " + jwt.generateAccessToken(userId, "u" + userId + "@x.com"));

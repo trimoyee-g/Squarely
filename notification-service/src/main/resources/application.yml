@@ -14,19 +14,11 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
-  kafka:
-    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-    consumer:
-      group-id: notification-service
-      auto-offset-reset: earliest
-      # See expenses-service: without ErrorHandlingDeserializer a malformed payload wedges the
-      # partition, because the failure happens before the error handler gets a say.
-      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
-      properties:
-        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
-        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
-        spring.json.trusted.packages: "com.squarely.common.events"
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      timeout: 1s
+      connect-timeout: 1s
 
 security:
   jwt:

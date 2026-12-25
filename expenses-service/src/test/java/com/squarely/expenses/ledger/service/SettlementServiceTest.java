@@ -7,7 +7,7 @@ import com.squarely.expenses.ledger.domain.Settlement;
 import com.squarely.expenses.ledger.repo.Repos.LedgerRepository;
 import com.squarely.expenses.ledger.repo.Repos.SettlementRepository;
 import com.squarely.expenses.ledger.settlement.SettlementStatus;
-import com.squarely.outbox.Outbox;
+import com.squarely.expenses.events.EventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,14 +29,14 @@ class SettlementServiceTest {
 
     @Mock SettlementRepository settlements;
     @Mock LedgerRepository ledger;
-    @Mock Outbox outbox;
+    @Mock EventPublisher events;
     @Mock GroupService groups;
 
     SettlementService service;
 
     @BeforeEach
     void setUp() {
-        service = new SettlementService(settlements, ledger, outbox, groups);
+        service = new SettlementService(settlements, ledger, events, groups);
         lenient().when(groups.isMember(anyLong(), anyLong())).thenReturn(true);
     }
 
@@ -143,7 +143,7 @@ class SettlementServiceTest {
         assertEquals(SettlementStatus.PAYMENT_CLAIMED, v.status());
         assertEquals("UTR123", v.utr());
         assertEquals(1L, v.claimedByUserId());
-        verify(outbox).append(eq("payment.claimed"), eq("1"), any());
+        verify(events).publishAfterCommit(eq("payment.claimed"), any());
     }
 
     // --- acknowledge ---
@@ -162,7 +162,7 @@ class SettlementServiceTest {
         SettlementView v = service.acknowledge(1L, 2L);
         assertEquals(SettlementStatus.SETTLED, v.status());
         verify(ledger).saveAndFlush(any(LedgerEntry.class));   // settling ledger entry appended
-        verify(outbox).append(eq("payment.acknowledged"), eq("1"), any());
+        verify(events).publishAfterCommit(eq("payment.acknowledged"), any());
     }
 
     @Test

@@ -1,6 +1,6 @@
 package com.squarely.expenses.group.service;
 
-import com.squarely.common.events.Topics;
+import com.squarely.common.events.Events;
 import com.squarely.expenses.group.api.Dtos.*;
 import com.squarely.expenses.group.client.UserDirectory;
 import com.squarely.expenses.group.domain.Expense;
@@ -10,7 +10,7 @@ import com.squarely.expenses.group.domain.GroupMember.Role;
 import com.squarely.expenses.group.repo.Repos.*;
 import com.squarely.expenses.group.split.SplitType;
 import com.squarely.expenses.ledger.service.LedgerService;
-import com.squarely.outbox.Outbox;
+import com.squarely.expenses.events.EventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,14 +35,14 @@ class GroupServiceTest {
     @Mock MemberRepository members;
     @Mock ExpenseRepository expenses;
     @Mock LedgerService ledger;
-    @Mock Outbox outbox;
+    @Mock EventPublisher events;
     @Mock UserDirectory users;
 
     GroupService service;
 
     @BeforeEach
     void setUp() {
-        service = new GroupService(groups, members, expenses, ledger, outbox, users);
+        service = new GroupService(groups, members, expenses, ledger, events, users);
     }
 
     private static ExpenseGroup groupWithId(long id, String name, long owner) {
@@ -152,7 +152,7 @@ class GroupServiceTest {
         // splits are keyed by user id and sum back to the total
         assertEquals(Map.of(1L, new BigDecimal("5.00"), 2L, new BigDecimal("5.00")), v.splits());
         verify(ledger).recordExpense(any());
-        verify(outbox).append(eq(Topics.EXPENSE_ADDED), eq("5"), any());
+        verify(events).publishAfterCommit(eq(Events.EXPENSE_ADDED), any());
     }
 
     @Test

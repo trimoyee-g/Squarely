@@ -26,7 +26,7 @@ class NotificationServiceTest {
     void setUp() { service = new NotificationService(repo); }
 
     private static Notification notif(long id, long userId) {
-        Notification n = new Notification(userId, "PAYMENT_DUE", "msg", "OBLIGATION", 1L);
+        Notification n = new Notification(null, userId, "PAYMENT_DUE", "msg", "OBLIGATION", 1L);
         ReflectionTestUtils.setField(n, "id", id);
         return n;
     }

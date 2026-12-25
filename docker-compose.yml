@@ -1,17 +1,16 @@
 # Squarely — infra + services. `docker compose up` brings up the whole stack.
-# ponytail: single Postgres with 3 DBs (one per service, each with its own login) and a
-# single-broker KRaft Kafka. Split into separate DB instances / a Kafka cluster
-# only when independent scaling or HA actually becomes a requirement.
+# ponytail: single Postgres with 3 DBs (one per service, each with its own login). Split into
+# separate DB instances only when independent scaling or HA actually becomes a requirement.
 
-# Shared by the three business services. Anchors live up here rather than on auth-service, so
-# auth can add Redis (LoginThrottle) without the other two inheriting a dependency they
-# don't have.
+# Shared by the three business services.
 x-service-env: &svc-env
   SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET}
   EUREKA_URI: http://discovery-service:8761/eureka
+  SPRING_DATA_REDIS_HOST: redis
 
 x-service-deps: &svc-deps
   postgres: { condition: service_healthy }
+  redis: { condition: service_healthy }
   discovery-service: { condition: service_healthy }
 
 services:
@@ -44,27 +43,6 @@ services:
       timeout: 3s
       retries: 10
 
-  kafka:
-    image: apache/kafka:3.7.0
-    ports:
-      - "29092:29092"          # host-side listener for local (non-container) clients
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: "controller,broker"
-      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
-      KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092"
-      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092"
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT"
-      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
-      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-    healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 15
-
   # Eureka registry. Everything else registers here; the gateway resolves lb:// through it.
   discovery-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: discovery-service } }
@@ -92,8 +70,6 @@ services:
       discovery-service: { condition: service_healthy }
     ports: ["8080:8080"]
 
-  # The only business service on Redis: LoginThrottle's failed-login counters. expenses
-  # and notification keep idempotency and locking in Postgres and never touch it.
   auth-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: auth-service } }
     environment:
@@ -101,19 +77,13 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth
       SPRING_DATASOURCE_USERNAME: auth
       SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD}
-      SPRING_DATA_REDIS_HOST: redis
-    depends_on:
-      <<: *svc-deps
-      # Hard dependency, deliberately: LoginThrottle fails closed, so no Redis means no
-      # logins. Redis unreachable is exactly when an attacker wants the brakes off.
-      redis: { condition: service_healthy }
+    depends_on: *svc-deps
     ports: ["8081:8080"]
 
   expenses-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: expenses-service } }
     environment:
       <<: *svc-env
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/expenses
       SPRING_DATASOURCE_USERNAME: expenses
       SPRING_DATASOURCE_PASSWORD: ${EXPENSES_DB_PASSWORD}
@@ -121,22 +91,17 @@ services:
       # 30 made things far worse under load (p99 196ms -> 23s, 3.5% errors at 200 lifecycles/s),
       # because the bottleneck is CPU, not connections. More concurrent transactions on a box
       # that can't run them in parallel just adds contention. See infra/load/settlement-load.js.
-    depends_on:
-      <<: *svc-deps
-      kafka: { condition: service_healthy }
+    depends_on: *svc-deps
     ports: ["8082:8080"]
 
   notification-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: notification-service } }
     environment:
       <<: *svc-env
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notify
       SPRING_DATASOURCE_USERNAME: notify
       SPRING_DATASOURCE_PASSWORD: ${NOTIFY_DB_PASSWORD}
-    depends_on:
-      <<: *svc-deps
-      kafka: { condition: service_healthy }
+    depends_on: *svc-deps
     ports: ["8084:8080"]
 
 volumes:
