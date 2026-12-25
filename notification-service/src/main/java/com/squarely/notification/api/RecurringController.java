@@ -56,7 +56,7 @@ public class RecurringController {
     @PostMapping("/obligations/{id}/settle")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void settle(@PathVariable long id, @RequestBody(required = false) SettleObligationRequest req) {
-        service.settle(id, req == null ? null : req.settlementId());
+        service.settle(id, AuthContext.userId(), req == null ? null : req.settlementId());
     }
 
     /** Manual tick for demo/testing; production runs it daily via {@code RecurringScheduler}. */

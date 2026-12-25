@@ -44,9 +44,12 @@ public class LedgerService {
     }
 
     @Transactional
-    public LedgerEntryView createPersonalDebt(CreatePersonalDebtRequest req) {
+    public LedgerEntryView createPersonalDebt(CreatePersonalDebtRequest req, long actingUserId) {
         if (req.debtorId().equals(req.creditorId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A user cannot owe themselves");
+        }
+        if (actingUserId != req.debtorId() && actingUserId != req.creditorId()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not a party to this debt");
         }
         LedgerEntry saved = ledger.save(new LedgerEntry(null, req.debtorId(), req.creditorId(),
                 req.amount(), req.currency().toUpperCase(), EntryType.PERSONAL_DEBT, "MANUAL", null));
@@ -55,9 +58,12 @@ public class LedgerService {
 
     /** Correction as a reversal row (swapped debtor/creditor) — never a delete. */
     @Transactional
-    public LedgerEntryView reverse(long entryId) {
+    public LedgerEntryView reverse(long entryId, long actingUserId) {
         LedgerEntry orig = ledger.findById(entryId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (actingUserId != orig.getCreditorId()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the creditor can reverse an entry");
+        }
         if (orig.getType() == EntryType.REVERSAL) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot reverse a reversal");
         }

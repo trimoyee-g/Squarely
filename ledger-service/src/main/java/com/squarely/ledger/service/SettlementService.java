@@ -51,13 +51,14 @@ public class SettlementService {
      * runs on a clean one — which is what lets the losers return the winner's settlement
      * instead of a 500. Verified by infra/load/settlement-dedup.js.
      */
-    public SettlementView create(CreateSettlementRequest req, String idempotencyKey) {
+    public SettlementView create(CreateSettlementRequest req, long actingUserId, String idempotencyKey) {
         if (req.fromUserId().equals(req.toUserId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payer and receiver must differ");
         }
+        requireUser(actingUserId, req.fromUserId(), "Only the payer can create a settlement");
         if (idempotencyKey != null) {
             var existing = settlements.findByIdempotencyKey(idempotencyKey);
-            if (existing.isPresent()) return toView(existing.get());   // replay → same settlement
+            if (existing.isPresent()) return replay(existing.get(), actingUserId);
         }
         try {
             Settlement s = settlements.saveAndFlush(new Settlement(
@@ -66,9 +67,16 @@ public class SettlementService {
             return toView(s);
         } catch (DataIntegrityViolationException race) {
             // Concurrent create with the same key — the other guy won; hand back his row.
-            return settlements.findByIdempotencyKey(idempotencyKey).map(this::toView)
+            return settlements.findByIdempotencyKey(idempotencyKey).map(s -> replay(s, actingUserId))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Duplicate settlement"));
         }
+    }
+
+    private SettlementView replay(Settlement existing, long actingUserId) {
+        if (actingUserId != existing.getFromUserId()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Idempotency key already used");
+        }
+        return toView(existing);
     }
 
     @Transactional

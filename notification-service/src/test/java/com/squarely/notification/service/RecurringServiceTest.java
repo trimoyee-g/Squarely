@@ -92,7 +92,7 @@ class RecurringServiceTest {
         RecurringRule r = rule(1L, 9L, Cadence.WEEKLY, LocalDate.now(), List.of(1L));
         when(rules.findById(1L)).thenReturn(Optional.of(r));
         service.updateRule(1L, 9L, "New", "cat", new BigDecimal("2000.00"), "USD",
-                Cadence.MONTHLY, null, LocalDate.of(2026, 2, 1), List.of(1L, 2L));
+                Cadence.MONTHLY, null, LocalDate.of(2026, 2, 1), List.of(9L, 2L));
         assertEquals("New", r.getDescription());
         assertEquals(Cadence.MONTHLY, r.getCadence());
     }
@@ -130,7 +130,8 @@ class RecurringServiceTest {
     void settleMarksObligationSettledWithSettlementId() {
         PaymentObligation o = obligation(7L, 1L, LocalDate.now(), Status.DUE);
         when(obligations.findById(7L)).thenReturn(Optional.of(o));
-        service.settle(7L, 42L);
+        when(rules.findById(1L)).thenReturn(Optional.of(rule(1L, 9L, Cadence.WEEKLY, LocalDate.now(), List.of(9L, 2L))));
+        service.settle(7L, 9L, 42L);
         assertEquals(Status.SETTLED, o.getStatus());
         assertEquals(42L, o.getSettlementId());
     }
@@ -140,7 +141,8 @@ class RecurringServiceTest {
     void settleWithoutSettlementIdStillSettles() {
         PaymentObligation o = obligation(7L, 1L, LocalDate.now(), Status.DUE);
         when(obligations.findById(7L)).thenReturn(Optional.of(o));
-        service.settle(7L, null);
+        when(rules.findById(1L)).thenReturn(Optional.of(rule(1L, 9L, Cadence.WEEKLY, LocalDate.now(), List.of(9L, 2L))));
+        service.settle(7L, 9L, null);
         assertEquals(Status.SETTLED, o.getStatus());
         assertNull(o.getSettlementId());
     }
@@ -148,7 +150,7 @@ class RecurringServiceTest {
     @Test
     void settleIgnoresAnUnknownObligation() {
         when(obligations.findById(7L)).thenReturn(Optional.empty());
-        assertDoesNotThrow(() -> service.settle(7L, 42L));
+        assertDoesNotThrow(() -> service.settle(7L, 9L, 42L));
     }
 
     /** An obligation whose rule was hard-deleted has nobody to notify — advance it, stay quiet. */

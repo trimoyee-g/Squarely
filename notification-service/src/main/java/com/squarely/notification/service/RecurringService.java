@@ -42,6 +42,7 @@ public class RecurringService {
 
     @Transactional
     public RecurringRule createRule(RecurringRule rule) {
+        requireParty(rule.getMemberUserIds(), rule.getCreatedBy(), "You must be part of the rule you create");
         return rules.save(rule);
     }
 
@@ -114,8 +115,11 @@ public class RecurringService {
     }
 
     @Transactional
-    public void settle(long obligationId, Long settlementId) {
+    public void settle(long obligationId, long userId, Long settlementId) {
         obligations.findById(obligationId).ifPresent(o -> {
+            List<Long> parties = rules.findById(o.getRecurringRuleId())
+                    .map(RecurringRule::getMemberUserIds).orElse(List.of());
+            requireParty(parties, userId, "Not a party to this bill");
             o.setStatus(Status.SETTLED);
             if (settlementId != null) o.setSettlementId(settlementId);
         });
@@ -130,6 +134,7 @@ public class RecurringService {
         if (!rule.getCreatedBy().equals(userId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the creator can edit this rule");
         }
+        requireParty(memberUserIds, userId, "You must stay part of the rule");
         rule.applyUpdate(description, category, amount, currency, cadence, intervalDays, nextDueDate, memberUserIds);
         return rule;
     }
@@ -142,5 +147,11 @@ public class RecurringService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the creator can delete this rule");
         }
         rule.setActive(false);
+    }
+
+    private static void requireParty(List<Long> parties, long userId, String message) {
+        if (!parties.contains(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, message);
+        }
     }
 }
