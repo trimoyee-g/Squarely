@@ -37,24 +37,23 @@ flowchart TD
     eureka["discovery-service :8761<br/>Eureka registry"]
 
     auth["auth-service :8081<br/>JWT · BCrypt · refresh"]
-    group["group-service :8082<br/>expenses · splits"]
-    ledger["ledger-service :8083<br/>balances · settlements"]
+    expenses["expenses-service :8082<br/>groups · expenses · balances · settlements"]
     notif["notification-service :8084<br/>recurring bills · notifications"]
 
     kafka(["Kafka (KRaft)"])
-    pg[("PostgreSQL 16<br/>one instance · 4 DBs<br/>auth · groups · ledger · notify")]
+    pg[("PostgreSQL 16<br/>one instance · 3 DBs, one login each<br/>auth · expenses · notify")]
 
     spa --> gw
     gw -- "lb://" --> eureka
-    auth & group & ledger & notif -. register .-> eureka
+    auth & expenses & notif -. register .-> eureka
 
-    gw --> auth & group & ledger & notif
-    auth & group & ledger & notif --> pg
+    gw --> auth & expenses & notif
+    auth & expenses & notif --> pg
+    expenses -- "username lookup" --> auth
 
-    group -- "expense.added" --> kafka
-    auth  -- "user.renamed" --> kafka
-    ledger -- "payment.claimed / acknowledged / disputed" --> kafka
-    kafka --> ledger & notif & group
+    expenses -- "expense.added<br/>payment.claimed / acknowledged / disputed" --> kafka
+    auth -- "user.renamed" --> kafka
+    kafka --> notif & expenses
 ```
 
 Two shared modules, neither deployable: `common` (JWT issue/validate, resource-server
@@ -67,16 +66,16 @@ buckets and auth-service's failed-login throttle. Nothing durable lives there.
 
 **Prerequisites:** Docker + Compose. For local dev outside containers: JDK 17, Maven 3.9+, Node 18+.
 
-**1. Configure secrets.** Copy the template and fill in both values:
+**1. Configure secrets.** Copy the template and fill in every value:
 
 ```bash
 cp .env.example .env
 # SECURITY_JWT_SECRET must be >= 256 bits (32+ chars):
 openssl rand -base64 48   # paste into SECURITY_JWT_SECRET
-# and set SPRING_DATASOURCE_PASSWORD to any value
+# and set each *_PASSWORD to its own value; every service has its own database login
 ```
 
-**2. Bring up the whole stack** — infra (Postgres, Redis, Kafka), Eureka, gateway, and all four services:
+**2. Bring up the whole stack** — infra (Postgres, Redis, Kafka), Eureka, gateway, and the three business services:
 
 ```bash
 docker compose up --build
@@ -95,7 +94,7 @@ npm run dev            # http://localhost:5173
 
 **Backend dev loop.** `mvn test` runs every module's suite. To run one service against the
 compose infra, start only the infra containers and point the service at them via the
-`SPRING_DATASOURCE_URL` / `SPRING_KAFKA_BOOTSTRAP_SERVERS` env vars (Kafka's host listener is
+`SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_PASSWORD` / `SPRING_KAFKA_BOOTSTRAP_SERVERS` env vars (Kafka's host listener is
 `localhost:29092`, Postgres `localhost:5432`).
 
 ## Services
@@ -105,8 +104,7 @@ compose infra, start only the infra containers and point the service at them via
 | **discovery-service**    | 8761                   | in-memory registry                                        | Eureka server. Everything registers here; the gateway resolves `lb://` through it                                                                                        |
 | **gateway-service**      | 8080                   | stateless                                                 | Single public entrypoint: path-prefix routes, CORS, Redis leaky-bucket rate limit keyed on the JWT subject (IP only for anonymous callers), fail-closed                  |
 | **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup, emits `user.renamed` |
-| **group-service**        | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`   | Groups, membership, expenses, split calculation (equal/exact/percent/shares)                                                                                             |
-| **ledger-service**       | 8083 → 8080            | `ledger_entries`, `settlements`                           | Append-only ledger, balance derivation, debt simplification, settlement state machine, idempotency, optimistic locking                                                   |
+| **expenses-service**     | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`, `ledger_entries`, `settlements` | Groups, membership, split calculation (equal/exact/percent/shares), append-only ledger, balances, debt simplification, settlement state machine, idempotency, optimistic locking |
 | **notification-service** | 8084 → 8080            | `notifications`, `recurring_rules`, `payment_obligations` | Kafka consumers, recurring-bill scheduler, in-app notifications, SSE stream                                                                                              |
 
 Clients go through the gateway on `:8080`. The per-service host ports are published for
@@ -135,13 +133,13 @@ Every producer publishes through the `outbox` module: the event is written to a 
 Kafka (at-least-once, dead-letters poison rows). No change is ever durable without its event,
 and none is sent if the transaction rolls back.
 
-| Topic                  | Producer | Consumer(s)          | Purpose                                                                                                |
-| ---------------------- | -------- | -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `expense.added`        | group    | ledger, notification | Ledger records per-person debt; participants notified                                                  |
-| `user.renamed`         | auth     | group                | Auth is the source of truth for handles; group keeps its denormalized `group_members.username` in step |
-| `payment.claimed`      | ledger   | notification         | Payer says "I've paid" → receiver asked to confirm                                                     |
-| `payment.acknowledged` | ledger   | notification         | Receiver confirms → ledger entry written in the same transaction                                       |
-| `payment.disputed`     | ledger   | notification         | Receiver rejects the claim → payer notified                                                            |
+| Topic                  | Producer | Consumer(s)  | Purpose                                                                                                    |
+| ---------------------- | -------- | ------------ | ---------------------------------------------------------------------------------------------------------- |
+| `expense.added`        | expenses | notification | Participants notified                                                                                      |
+| `user.renamed`         | auth     | expenses     | Auth is the source of truth for handles; expenses keeps its denormalized `group_members.username` in step  |
+| `payment.claimed`      | expenses | notification | Payer says "I've paid" → receiver asked to confirm                                                         |
+| `payment.acknowledged` | expenses | notification | Receiver confirms → ledger entry written in the same transaction                                           |
+| `payment.disputed`     | expenses | notification | Receiver rejects the claim → payer notified                                                                |
 
 > `payment.due` is declared in `Topics` with a matching event record, but nothing ever sends
 > it — dead wiring. Recurring due/overdue notifications are written in-process by
@@ -150,16 +148,15 @@ and none is sent if the transaction rolls back.
 ## Project Structure
 
 ```
-split/
-├── pom.xml                  # Maven parent — aggregates common, outbox, and the 6 services
+Squarely/
+├── pom.xml                  # Maven parent — aggregates common, outbox, and the 5 services
 ├── docker-compose.yml       # Full stack: infra + registry + gateway + services
 ├── common/                  # Shared lib: events/ security/ web/ — not deployable
 ├── outbox/                  # Shared lib: transactional outbox (append + relay) — not deployable
 ├── discovery-service/       # :8761 — Eureka (@EnableEurekaServer)
 ├── gateway-service/         # :8080 — routes live in application.yml
 ├── auth-service/            # :8081 — api/ domain/ repo/ service/ + Flyway migrations
-├── group-service/           # :8082 — + split/ (SplitCalculator)
-├── ledger-service/          # :8083 — + debt/ (DebtSimplifier), settlement/ (state machine)
+├── expenses-service/        # :8082 — group/ (split/ SplitCalculator), ledger/ (debt/, settlement/)
 ├── notification-service/    # :8084 — + recurring/ (RecurrenceCalculator, scheduler)
 ├── infra/                   # Dockerfile (parametrized by SERVICE), init-multi-db.sh
 └── frontend/                # React SPA — api.ts, auth.tsx, ui.tsx, pages/
@@ -171,14 +168,23 @@ split/
 `ledger_entries` on every read. Corrections are reversal rows, never edits — the ledger stays
 a true audit trail.
 
+**An expense and its debts are one transaction.** `addExpense` writes the expense and its
+ledger entries together, so balances are correct the moment the request returns and one can't
+exist without the other. Kafka only carries the notification.
+
+**A valid token isn't enough; you have to be involved.** Only members can read a group's
+balances and ledger, only the payer can open a settlement, and only the creditor can reverse
+an entry. Group settlements also accept someone who has left but still has entries in that
+group's ledger, otherwise their debts could never be cleared.
+
 **Settlement is a state machine, not a status flag.** create → claim → acknowledge/dispute
 routes through `SettlementStateMachine`. Acknowledging an already-settled payment is a 409;
 only the receiver can acknowledge or dispute (403 for anyone else, payer included).
 `@Version` on `settlements` means two concurrent acknowledgements can't both win.
 
 **Idempotency lives in Postgres, not a cache.** `Idempotency-Key` is a UNIQUE column, and a
-`(ref_type, ref_id, debtor, creditor)` UNIQUE constraint on ledger entries makes Kafka
-redelivery safe: replaying `expense.added` writes the row once.
+`(ref_type, ref_id, debtor, creditor)` UNIQUE constraint on ledger entries means one cause can
+never be recorded twice.
 
 **Refresh tokens are single-use, and reuse burns the family.** Only a SHA-256 hash is stored.
 Rotation is an atomic conditional `UPDATE … WHERE revoked = false`, so concurrent refreshes

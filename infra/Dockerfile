@@ -9,8 +9,7 @@ COPY outbox/pom.xml outbox/pom.xml
 COPY discovery-service/pom.xml discovery-service/pom.xml
 COPY gateway-service/pom.xml gateway-service/pom.xml
 COPY auth-service/pom.xml auth-service/pom.xml
-COPY group-service/pom.xml group-service/pom.xml
-COPY ledger-service/pom.xml ledger-service/pom.xml
+COPY expenses-service/pom.xml expenses-service/pom.xml
 COPY notification-service/pom.xml notification-service/pom.xml
 RUN mvn -q -e -B dependency:go-offline || true
 COPY . .

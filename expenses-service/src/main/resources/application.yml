@@ -1,0 +1,54 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: expenses-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/expenses}
+    username: ${SPRING_DATASOURCE_USERNAME:expenses}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    consumer:
+      group-id: expenses-service
+      auto-offset-reset: earliest
+      # Deserialization runs *before* the error handler can see the record, so a malformed
+      # payload thrown straight from JsonDeserializer can never be skipped — the container
+      # retries the same record forever and the partition stops moving. ErrorHandlingDeserializer
+      # catches it, hands the error handler a record it can dead-letter, and the queue drains.
+      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: "com.squarely.common.events"
+
+security:
+  jwt:
+    secret: ${SECURITY_JWT_SECRET}
+  public-paths:
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka}
+  instance:
+    # Register by IP: in Compose the container hostname is resolvable, but on a VM/K8s the
+    # hostname often isn't what the gateway can dial.
+    prefer-ip-address: true

@@ -42,7 +42,7 @@ public class PaymentObligation {
     @Column(nullable = false)
     private Status status = Status.UPCOMING;
 
-    /** The ledger-service Settlement created when this obligation was settled, if any.
+    /** The expenses-service Settlement created when this obligation was settled, if any.
      *  Cross-service reference — no FK, just an id the frontend can resolve. */
     @Setter
     @Column(name = "settlement_id")

@@ -21,9 +21,9 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Full end-to-end test: brings up the entire stack (Postgres, Kafka, Redis and all four
+ * Full end-to-end test: brings up the entire stack (Postgres, Kafka, Redis and all
  * services) via the real docker-compose, then drives the cross-service flow over HTTP —
- * signup → group → expense (Kafka → ledger) → balances/simplify → settlement handshake →
+ * signup → group → expense → balances/simplify → settlement handshake →
  * notifications (Kafka) → personal debt → recurring tick. This is the only layer that
  * exercises the real Kafka wire the integration tests deliberately mock.
  *
@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class SquarelyE2EIT {
 
-    static final int AUTH = 8081, GROUP = 8082, LEDGER = 8083, NOTIFY = 8084;
+    static final int AUTH = 8081, EXPENSES = 8082, NOTIFY = 8084;
 
     static final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5)).build();
@@ -51,7 +51,7 @@ class SquarelyE2EIT {
             System.out.println("== docker compose up --build (this builds all service images) ==");
             run(600, "docker", "compose", "-f", composeFile.getAbsolutePath(), "up", "-d", "--build");
         }
-        waitForHealth(AUTH, GROUP, LEDGER, NOTIFY);
+        waitForHealth(AUTH, EXPENSES, NOTIFY);
     }
 
     @AfterAll
@@ -96,24 +96,22 @@ class SquarelyE2EIT {
         final String tok = priyaTok;   // stable copy for use inside polling lambdas
 
         System.out.println("== group + members ==");
-        long gid = call(GROUP, "/groups", "POST", priyaTok, Map.of("name", "Goa Trip"), null, 201).body.get("id").asLong();
-        call(GROUP, "/groups/" + gid + "/members", "POST", priyaTok, Map.of("username", handle(rahulEmail)), null, 201);
-        JsonNode members = call(GROUP, "/groups/" + gid + "/members", "GET", priyaTok, null, null, 200).body;
+        long gid = call(EXPENSES, "/groups", "POST", priyaTok, Map.of("name", "Goa Trip"), null, 201).body.get("id").asLong();
+        call(EXPENSES, "/groups/" + gid + "/members", "POST", priyaTok, Map.of("username", handle(rahulEmail)), null, 201);
+        JsonNode members = call(EXPENSES, "/groups/" + gid + "/members", "GET", priyaTok, null, null, 200).body;
         assertEquals(2, members.size(), "group has 2 members");
 
         System.out.println("== add equally-split expense (Priya pays 3000) ==");
-        JsonNode exp = call(GROUP, "/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
+        JsonNode exp = call(EXPENSES, "/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
                 "description", "Hotel", "category", "TRAVEL", "amount", 3000, "currency", "INR",
                 "paidBy", handle(priyaEmail), "splitType", "EQUAL",
                 "participants", Map.of(handle(priyaEmail), 0, handle(rahulEmail), 0)), null, 201).body;
         assertEquals(0, new java.math.BigDecimal("1500.00").compareTo(
                 exp.get("splits").get(handle(rahulEmail)).decimalValue()), "Rahul owes 1500");
 
-        System.out.println("== wait for Kafka -> ledger to record the debt ==");
-        JsonNode owed = pollUntil(() -> {
-            JsonNode bal = call(LEDGER, "/balances/group/" + gid, "GET", tok, null, null, 200).body;
-            return bal.get("net").size() > 0 ? bal : null;
-        }, 25, "ledger consumed expense.added via Kafka");
+        System.out.println("== balances include the expense immediately ==");
+        JsonNode owed = call(EXPENSES, "/balances/group/" + gid, "GET", tok, null, null, 200).body;
+        assertTrue(owed.get("net").hasNonNull(String.valueOf(priyaId)), "expense is in the ledger already");
         assertEquals(0, new java.math.BigDecimal("1500.0").compareTo(
                 owed.get("net").get(String.valueOf(priyaId)).decimalValue()), "Priya net +1500");
         boolean simplified = false;
@@ -126,22 +124,22 @@ class SquarelyE2EIT {
         String idem = UUID.randomUUID().toString();
         Map<String, Object> sbody = Map.of("groupId", gid, "fromUserId", rahulId,
                 "toUserId", priyaId, "amount", 1500, "currency", "INR");
-        long sid1 = call(LEDGER, "/settlements", "POST", rahulTok, sbody, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
-        long sid2 = call(LEDGER, "/settlements", "POST", rahulTok, sbody, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
+        long sid1 = call(EXPENSES, "/settlements", "POST", rahulTok, sbody, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
+        long sid2 = call(EXPENSES, "/settlements", "POST", rahulTok, sbody, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
         assertEquals(sid1, sid2, "idempotency: same settlement on retry");
 
         System.out.println("== settlement handshake ==");
-        assertEquals("PAYMENT_CLAIMED", call(LEDGER, "/settlements/" + sid1 + "/claim", "POST", rahulTok,
+        assertEquals("PAYMENT_CLAIMED", call(EXPENSES, "/settlements/" + sid1 + "/claim", "POST", rahulTok,
                 Map.of("utr", "UPI123456"), null, 200).body.get("status").asText());
         // payer cannot acknowledge his own claim
-        assertEquals(403, call(LEDGER, "/settlements/" + sid1 + "/acknowledge", "POST", rahulTok, null, null, null).status);
-        assertEquals("SETTLED", call(LEDGER, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok,
+        assertEquals(403, call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", rahulTok, null, null, null).status);
+        assertEquals("SETTLED", call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok,
                 null, null, 200).body.get("status").asText());
         // invalid transition on an already-settled payment
-        assertEquals(409, call(LEDGER, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, null).status);
+        assertEquals(409, call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, null).status);
 
         System.out.println("== balances zero out after settlement ==");
-        assertEquals(0, call(LEDGER, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body.get("net").size(),
+        assertEquals(0, call(EXPENSES, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body.get("net").size(),
                 "group fully settled");
 
         System.out.println("== notifications generated via Kafka ==");
@@ -154,7 +152,7 @@ class SquarelyE2EIT {
                 .contains("PAYMENT_ACKNOWLEDGED"), "Rahul notified of acknowledgement");
 
         System.out.println("== personal debt (no group) ==");
-        JsonNode pd = call(LEDGER, "/personal-debts", "POST", rahulTok, Map.of(
+        JsonNode pd = call(EXPENSES, "/personal-debts", "POST", rahulTok, Map.of(
                 "debtorId", rahulId, "creditorId", priyaId, "amount", 1000, "currency", "INR"), null, 201).body;
         assertEquals("PERSONAL_DEBT", pd.get("type").asText());
         assertTrue(pd.get("groupId").isNull(), "personal debt has no group");

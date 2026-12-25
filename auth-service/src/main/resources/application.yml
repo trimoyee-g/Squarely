@@ -6,7 +6,7 @@ spring:
     name: auth-service
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/auth}
-    username: ${SPRING_DATASOURCE_USERNAME:squarely}
+    username: ${SPRING_DATASOURCE_USERNAME:auth}
     password: ${SPRING_DATASOURCE_PASSWORD}
   data:
     redis:

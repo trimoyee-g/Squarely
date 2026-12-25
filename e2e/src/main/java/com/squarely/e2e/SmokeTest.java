@@ -27,7 +27,7 @@ import java.util.stream.StreamSupport;
  */
 public final class SmokeTest {
 
-    static final int AUTH = 8081, GROUP = 8082, LEDGER = 8083, NOTIFY = 8084;
+    static final int AUTH = 8081, EXPENSES = 8082, NOTIFY = 8084;
     static final String PASS = "[92mPASS[0m";
 
     static final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -75,27 +75,22 @@ public final class SmokeTest {
         priyaTok = refreshed.get("accessToken").asText();
 
         System.out.println("== group + members ==");
-        long gid = call(GROUP, "/groups", "POST", priyaTok, Map.of("name", "Goa Trip"), null, 201).body.get("id").asLong();
-        call(GROUP, "/groups/" + gid + "/members", "POST", priyaTok, Map.of("username", handle(rahulEmail)), null, 201);
-        JsonNode members = call(GROUP, "/groups/" + gid + "/members", "GET", priyaTok, null, null, 200).body;
+        long gid = call(EXPENSES, "/groups", "POST", priyaTok, Map.of("name", "Goa Trip"), null, 201).body.get("id").asLong();
+        call(EXPENSES, "/groups/" + gid + "/members", "POST", priyaTok, Map.of("username", handle(rahulEmail)), null, 201);
+        JsonNode members = call(EXPENSES, "/groups/" + gid + "/members", "GET", priyaTok, null, null, 200).body;
         check("group has 2 members", members.size() == 2, "members=" + members.size());
 
         System.out.println("== add equally-split expense (Priya pays 3000, split with Rahul) ==");
-        JsonNode exp = call(GROUP, "/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
+        JsonNode exp = call(EXPENSES, "/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
                 "description", "Hotel", "category", "TRAVEL", "amount", 3000, "currency", "INR",
                 "paidBy", handle(priyaEmail), "splitType", "EQUAL",
                 "participants", Map.of(handle(priyaEmail), 0, handle(rahulEmail), 0)), null, 201).body;
         var rahulOwes = exp.get("splits").get(handle(rahulEmail)).decimalValue();
         check("expense split equally", rahulOwes.compareTo(new java.math.BigDecimal("1500.00")) == 0, "rahul owes " + rahulOwes);
 
-        System.out.println("== wait for Kafka -> ledger to record the debt ==");
-        JsonNode owed = null;
-        for (int i = 0; i < 20 && owed == null; i++) {
-            Thread.sleep(1000);
-            JsonNode bal = call(LEDGER, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
-            if (bal.get("net").size() > 0) owed = bal;
-        }
-        check("ledger recorded expense via Kafka", owed != null, "(consumed expense.added)");
+        System.out.println("== balances include the expense immediately ==");
+        JsonNode owed = call(EXPENSES, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
+        check("expense recorded in the ledger", owed.get("net").size() > 0, "net=" + owed.get("net"));
         check("Priya is owed 1500 net",
                 owed.get("net").get(String.valueOf(priyaId)).decimalValue().compareTo(new java.math.BigDecimal("1500.0")) == 0,
                 "net=" + owed.get("net"));
@@ -108,22 +103,22 @@ public final class SmokeTest {
         System.out.println("== settlement create with idempotency (Rahul pays Priya 1500) ==");
         String idem = UUID.randomUUID().toString();
         Map<String, Object> body = Map.of("groupId", gid, "fromUserId", rahulId, "toUserId", priyaId, "amount", 1500, "currency", "INR");
-        long sid1 = call(LEDGER, "/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
-        long sid2 = call(LEDGER, "/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
+        long sid1 = call(EXPENSES, "/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
+        long sid2 = call(EXPENSES, "/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
         check("idempotency: same settlement on retry", sid1 == sid2, "id=" + sid1);
 
         System.out.println("== settlement handshake ==");
-        JsonNode sc = call(LEDGER, "/settlements/" + sid1 + "/claim", "POST", rahulTok, Map.of("utr", "UPI123456"), null, 200).body;
+        JsonNode sc = call(EXPENSES, "/settlements/" + sid1 + "/claim", "POST", rahulTok, Map.of("utr", "UPI123456"), null, 200).body;
         check("payer claim -> PAYMENT_CLAIMED", "PAYMENT_CLAIMED".equals(sc.get("status").asText()), "utr=" + sc.get("utr").asText());
-        st = call(LEDGER, "/settlements/" + sid1 + "/acknowledge", "POST", rahulTok, null, null, null).status;
+        st = call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", rahulTok, null, null, null).status;
         check("payer cannot acknowledge (403)", st == 403, "got " + st);
-        JsonNode sa = call(LEDGER, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, 200).body;
+        JsonNode sa = call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, 200).body;
         check("receiver acknowledge -> SETTLED", "SETTLED".equals(sa.get("status").asText()), "");
-        st = call(LEDGER, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, null).status;
+        st = call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, null).status;
         check("cannot settle an already-settled payment (409)", st == 409, "got " + st);
 
         System.out.println("== balances zero out after settlement ==");
-        JsonNode bal2 = call(LEDGER, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
+        JsonNode bal2 = call(EXPENSES, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
         check("group fully settled (no net balances)", bal2.get("net").size() == 0, "net=" + bal2.get("net"));
 
         System.out.println("== notifications generated via Kafka ==");
@@ -138,7 +133,7 @@ public final class SmokeTest {
         check("Rahul notified of acknowledgement", rtypes.contains("PAYMENT_ACKNOWLEDGED"), "");
 
         System.out.println("== personal debt (no group) ==");
-        JsonNode pd = call(LEDGER, "/personal-debts", "POST", rahulTok, Map.of(
+        JsonNode pd = call(EXPENSES, "/personal-debts", "POST", rahulTok, Map.of(
                 "debtorId", rahulId, "creditorId", priyaId, "amount", 1000, "currency", "INR"), null, 201).body;
         check("personal debt recorded", "PERSONAL_DEBT".equals(pd.get("type").asText()) && pd.get("groupId").isNull(), "");
 
