@@ -9,7 +9,7 @@ Split a bill any way you like — equal, exact, percentages, shares — and it b
 ledger of who owes whom. Settling isn't one person clicking "paid": the payer claims it, the
 receiver confirms or disputes it, and only then does the balance clear.
 
-[![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk)](https://openjdk.org/projects/jdk/17/)
+[![Java](https://img.shields.io/badge/Java-25-orange?style=flat-square&logo=openjdk)](https://openjdk.org/projects/jdk/25/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.1-green?style=flat-square&logo=springboot)](https://spring.io/projects/spring-boot)
 [![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2026.0.1-6DB33F?style=flat-square&logo=spring)](https://spring.io/projects/spring-cloud)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io)
@@ -60,7 +60,7 @@ there: money and membership are only ever in Postgres.
 
 ## Getting Started
 
-**Prerequisites:** Docker + Compose. For local dev outside containers: JDK 17, Maven 3.9+, Node 18+.
+**Prerequisites:** Docker + Compose. For local dev outside containers: JDK 25, Maven 3.9+, Node 18+.
 
 **1. Configure secrets.** Copy the template and fill in every value:
 
@@ -110,7 +110,7 @@ terminates CORS.
 
 ## Tech Stack
 
-**Backend** — Java 17 · Spring Boot 4.2.1 · Spring Cloud 2026.0.1 (Gateway +
+**Backend** — Java 25 · Spring Boot 4.2.1 · Spring Cloud 2026.0.1 (Gateway +
 OpenFeign) · Spring Security with JJWT (symmetric HMAC; the secret's length picks
 HS256/384/512) · Spring Data JPA · Flyway (`ddl-auto: validate` — Flyway owns the schema) ·
 Redis 7 · PostgreSQL 16 · Maven multi-module · Lombok.

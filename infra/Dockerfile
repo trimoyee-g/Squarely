@@ -1,7 +1,7 @@
 # One Dockerfile for all services, parametrized by SERVICE build arg.
 # builds the whole reactor each time (simple, cache-friendly enough for
 # a 4-module project). Split into per-service build contexts if image builds get slow.
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /src
 COPY pom.xml .
 COPY common/pom.xml common/pom.xml
@@ -13,7 +13,7 @@ RUN mvn -q -e -B dependency:go-offline || true
 COPY . .
 RUN mvn -q -B -DskipTests package
 
-FROM eclipse-temurin:17-jre AS run
+FROM eclipse-temurin:25-jre AS run
 ARG SERVICE
 WORKDIR /app
 COPY --from=build /src/${SERVICE}/target/*.jar app.jar
