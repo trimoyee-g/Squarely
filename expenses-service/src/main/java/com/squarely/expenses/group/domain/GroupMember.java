@@ -22,13 +22,6 @@ public class GroupMember {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    /**
-     * Handle from auth-service, resolved once at add time. Kept in sync by a rename
-     * event.
-     */
-    @Column(nullable = false)
-    private String username;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Role role;
@@ -40,10 +33,9 @@ public class GroupMember {
         OWNER, MEMBER
     }
 
-    public GroupMember(Long groupId, Long userId, String username, Role role) {
+    public GroupMember(Long groupId, Long userId, Role role) {
         this.groupId = groupId;
         this.userId = userId;
-        this.username = username;
         this.role = role;
     }
 }

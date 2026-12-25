@@ -1,17 +1,13 @@
 package com.squarely.expenses.group.client;
 
 import com.squarely.expenses.group.client.AuthClient.UserView;
+import feign.FeignException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-/**
- * Resolves usernames against auth-service. Used only at add-member /
- * group-create; expense
- * translation is local via the members table.
- */
 @Component
 public class UserDirectory {
 
@@ -22,7 +18,7 @@ public class UserDirectory {
     }
 
     public long idForUsername(String username) {
-        return auth.byUsernames(List.of(username)).stream()
+        return lookUp(username).stream()
                 .filter(u -> u.username().equals(username))
                 .map(UserView::id)
                 .findFirst()
@@ -30,10 +26,12 @@ public class UserDirectory {
                         () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown username: " + username));
     }
 
-    public String usernameForId(Long id) {
-        return auth.byIds(List.of(id)).stream()
-                .map(UserView::username)
-                .findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown user ID: " + id));
+    private List<UserView> lookUp(String username) {
+        try {
+            return auth.byUsernames(List.of(username));
+        } catch (FeignException e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Could not look up the user, please try again", e);
+        }
     }
 }

@@ -17,21 +17,21 @@ public final class Dtos {
 
     public record AddMemberRequest(@NotBlank String username, Role role) {}
 
-    public record MemberView(long userId, String username, Role role, Instant joinedAt) {}
+    public record MemberView(long userId, Role role, Instant joinedAt) {}
 
     public record CreateExpenseRequest(
             @NotBlank String description,
             @NotBlank String category,
             @NotNull @Positive BigDecimal amount,
             @NotBlank @Size(min = 3, max = 3) String currency,
-            @NotBlank String paidBy,
+            @NotNull Long paidBy,
             @NotNull SplitType splitType,
-            /** username -> value; meaning depends on splitType (see SplitCalculator). Must all be group members. */
-            @NotEmpty Map<String, BigDecimal> participants) {}
+            /** userId -> value; meaning depends on splitType (see SplitCalculator). Must all be group members. */
+            @NotEmpty Map<Long, BigDecimal> participants) {}
 
     public record ExpenseView(
             long id, long groupId, String description, String category,
-            BigDecimal amount, String currency, String paidBy,
-            SplitType splitType, String createdBy, Instant createdAt,
-            Map<String, BigDecimal> splits) {}
+            BigDecimal amount, String currency, long paidBy,
+            SplitType splitType, long createdBy, Instant createdAt,
+            Map<Long, BigDecimal> splits) {}
 }

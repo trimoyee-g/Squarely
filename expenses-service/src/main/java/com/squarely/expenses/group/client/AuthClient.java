@@ -11,15 +11,12 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.List;
 
-/** Calls auth-service's internal user endpoints to translate between userId and username. */
+/** Looks up a user by username in auth-service. */
 @FeignClient(name = "auth-service", path = "/auth/internal/users", configuration = AuthClient.Config.class)
 public interface AuthClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record UserView(long id, String username) {}
-
-    @GetMapping
-    List<UserView> byIds(@RequestParam("ids") List<Long> ids);
 
     @GetMapping("/by-username")
     List<UserView> byUsernames(@RequestParam("usernames") List<String> usernames);

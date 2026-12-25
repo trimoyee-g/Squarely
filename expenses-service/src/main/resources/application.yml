@@ -19,19 +19,13 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
-    consumer:
-      group-id: expenses-service
-      auto-offset-reset: earliest
-      # Deserialization runs *before* the error handler can see the record, so a malformed
-      # payload thrown straight from JsonDeserializer can never be skipped — the container
-      # retries the same record forever and the partition stops moving. ErrorHandlingDeserializer
-      # catches it, hands the error handler a record it can dead-letter, and the queue drains.
-      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
-      properties:
-        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
-        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
-        spring.json.trusted.packages: "com.squarely.common.events"
+  cloud:
+    openfeign:
+      client:
+        config:
+          auth-service:
+            connect-timeout: 1000
+            read-timeout: 2000
 
 security:
   jwt:

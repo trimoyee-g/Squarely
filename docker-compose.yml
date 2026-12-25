@@ -7,13 +7,11 @@
 # auth can add Redis (LoginThrottle) without the other two inheriting a dependency they
 # don't have.
 x-service-env: &svc-env
-  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET}
   EUREKA_URI: http://discovery-service:8761/eureka
 
 x-service-deps: &svc-deps
   postgres: { condition: service_healthy }
-  kafka: { condition: service_healthy }
   discovery-service: { condition: service_healthy }
 
 services:
@@ -115,6 +113,7 @@ services:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: expenses-service } }
     environment:
       <<: *svc-env
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/expenses
       SPRING_DATASOURCE_USERNAME: expenses
       SPRING_DATASOURCE_PASSWORD: ${EXPENSES_DB_PASSWORD}
@@ -122,17 +121,22 @@ services:
       # 30 made things far worse under load (p99 196ms -> 23s, 3.5% errors at 200 lifecycles/s),
       # because the bottleneck is CPU, not connections. More concurrent transactions on a box
       # that can't run them in parallel just adds contention. See infra/load/settlement-load.js.
-    depends_on: *svc-deps
+    depends_on:
+      <<: *svc-deps
+      kafka: { condition: service_healthy }
     ports: ["8082:8080"]
 
   notification-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: notification-service } }
     environment:
       <<: *svc-env
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notify
       SPRING_DATASOURCE_USERNAME: notify
       SPRING_DATASOURCE_PASSWORD: ${NOTIFY_DB_PASSWORD}
-    depends_on: *svc-deps
+    depends_on:
+      <<: *svc-deps
+      kafka: { condition: service_healthy }
     ports: ["8084:8080"]
 
 volumes:

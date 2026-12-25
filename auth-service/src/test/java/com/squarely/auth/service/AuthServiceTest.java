@@ -34,13 +34,12 @@ class AuthServiceTest {
     @Mock JwtService jwt;
     // Throttle behaviour is LoginThrottleTest's job; here it's a no-op that lets logins past.
     @Mock LoginThrottle throttle;
-    @Mock com.squarely.outbox.Outbox outbox;
 
     AuthService auth;
 
     @BeforeEach
     void setUp() {
-        auth = new AuthService(users, refreshTokens, encoder, jwt, throttle, outbox, Duration.ofDays(30));
+        auth = new AuthService(users, refreshTokens, encoder, jwt, throttle, Duration.ofDays(30));
     }
 
     private static User userWithId(long id, String email, String hash) {
@@ -50,14 +49,13 @@ class AuthServiceTest {
     }
 
     @Test
-    void renamePublishesEventOnChange() {
+    void renameSavesTheNewUsername() {
         when(users.findById(7L)).thenReturn(Optional.of(userWithId(7L, "a@b.com", "h")));  // current username "handle"
 
         UserView v = auth.rename(7L, new RenameRequest("newname"));
 
         assertEquals("newname", v.username());
         verify(users).saveAndFlush(any());
-        verify(outbox).append(eq("user.renamed"), eq("7"), any());
     }
 
     @Test
@@ -68,7 +66,6 @@ class AuthServiceTest {
 
         assertEquals("handle", v.username());
         verify(users, never()).saveAndFlush(any());
-        verify(outbox, never()).append(any(), any(), any());
     }
 
     @Test
@@ -78,7 +75,6 @@ class AuthServiceTest {
         var ex = assertThrows(ResponseStatusException.class,
                 () -> auth.rename(7L, new RenameRequest("taken")));
         assertEquals(409, ex.getStatusCode().value());
-        verify(outbox, never()).append(any(), any(), any());
     }
 
     /**

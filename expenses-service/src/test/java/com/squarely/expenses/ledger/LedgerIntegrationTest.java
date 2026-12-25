@@ -19,7 +19,6 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -45,7 +44,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
-@TestPropertySource(properties = "spring.kafka.listener.auto-startup=false")
 class LedgerIntegrationTest {
 
     @Container
@@ -78,7 +76,7 @@ class LedgerIntegrationTest {
 
     private long groupOf(long... userIds) {
         long groupId = groups.save(new ExpenseGroup(UUID.randomUUID().toString(), userIds[0])).getId();
-        for (long id : userIds) members.save(new GroupMember(groupId, id, "u" + id, GroupMember.Role.MEMBER));
+        for (long id : userIds) members.save(new GroupMember(groupId, id, GroupMember.Role.MEMBER));
         return groupId;
     }
 
