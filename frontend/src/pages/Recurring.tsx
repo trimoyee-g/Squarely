@@ -12,11 +12,6 @@ import type { Cadence, ObligationStatus, PaymentObligation, RecurringRule, Settl
 type ObTab = "due" | "upcoming" | "settled";
 type FormState = "closed" | "create" | RecurringRule;
 
-// A rule's memberUserIds is always exactly [debtorId, creditorId] — recurring
-// rules are a 1:1 IOU (like rent between two flatmates), not a group split.
-function debtorOf(r: RecurringRule) { return r.memberUserIds[0]; }
-function creditorOf(r: RecurringRule) { return r.memberUserIds[1]; }
-
 function cadenceLabel(r: RecurringRule) {
   if (r.cadence === "WEEKLY") return "Weekly";
   if (r.cadence === "MONTHLY") return "Monthly";
@@ -32,11 +27,7 @@ export default function Recurring() {
   const rules = useQuery({ queryKey: ["recurring"], queryFn: () => api<RecurringRule[]>("GET", "/recurring") });
   const obligations = useQuery({ queryKey: ["obligations"], queryFn: () => api<PaymentObligation[]>("GET", "/obligations") });
 
-  const ruleById: Record<number, RecurringRule> = {};
-  rules.data?.forEach((r) => { ruleById[r.id] = r; });
-
-  const allMemberIds = rules.data?.flatMap((r) => r.memberUserIds) ?? [];
-  const { byId } = useUsers(allMemberIds);
+  const { byId } = useUsers([...(rules.data ?? []), ...(obligations.data ?? [])].flatMap((x) => [x.debtorId, x.creditorId]));
 
   // Obligations that already have a linked Settlement get their live claim/confirm/
   // dispute progress fetched inline, instead of a dead "settled" badge.
@@ -54,20 +45,9 @@ export default function Recurring() {
   const refetchObligations = () => qc.invalidateQueries({ queryKey: ["obligations"] });
   const closeForm = () => { setFormState("closed"); qc.invalidateQueries({ queryKey: ["recurring"] }); refetchObligations(); };
 
-  // Settling a recurring bill works exactly like settling an expense: it creates
-  // a real Settlement (PENDING) and links it to the obligation, then the payer
-  // claims it and the receiver confirms/disputes — same handshake, shown inline
-  // right here instead of sending people off to a different page.
   const settle = useMutation({
-    mutationFn: async (o: PaymentObligation) => {
-      const r = ruleById[o.recurringRuleId];
-      const created = await api<Settlement>("POST", "/settlements", {
-        groupId: null, fromUserId: debtorOf(r), toUserId: creditorOf(r),
-        amount: o.amount, currency: o.currency,
-      }, { "Idempotency-Key": crypto.randomUUID() });
-      await api("POST", `/obligations/${o.id}/settle`, { settlementId: created.id });
-    },
-    onSuccess: () => { refetchObligations(); qc.invalidateQueries({ queryKey: ["settlements"] }); },
+    mutationFn: (o: PaymentObligation) => api("POST", `/obligations/${o.id}/settle`),
+    onSuccess: () => { refetchObligations(); ["settlements", "balances"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); },
     onError: (e) => alert(e instanceof Error ? e.message : "Failed to settle"),
   });
 
@@ -93,11 +73,10 @@ export default function Recurring() {
     onError: (e) => alert(e instanceof Error ? e.message : "Failed to delete rule"),
   });
 
-  function direction(r: RecurringRule) {
-    const meId = user!.id;
-    const otherId = debtorOf(r) === meId ? creditorOf(r) : debtorOf(r);
-    const iOwe = debtorOf(r) === meId;
-    return { otherId, iOwe, label: iOwe ? `You owe ${displayName(byId, otherId)}` : `${displayName(byId, otherId)} owes you` };
+  function direction({ debtorId, creditorId }: RecurringRule | PaymentObligation) {
+    const iOwe = debtorId === user!.id;
+    const otherId = iOwe ? creditorId : debtorId;
+    return { iOwe, label: iOwe ? `You owe ${displayName(byId, otherId)}` : `${displayName(byId, otherId)} owes you` };
   }
 
   const filtered = (obligations.data ?? []).filter((o) => {
@@ -187,8 +166,7 @@ export default function Recurring() {
           {!filtered.length && <p className="text-sm text-slate-400">Nothing here.</p>}
           <ul className="divide-y divide-white/10">
             {filtered.map((o) => {
-              const r = ruleById[o.recurringRuleId];
-              const d = r ? direction(r) : null;
+              const d = direction(o);
               const settlement = o.settlementId ? settlementById[o.settlementId] : undefined;
               return (
                 <li key={o.id} className="py-2.5">
@@ -196,13 +174,13 @@ export default function Recurring() {
                     <div>
                       <p className="font-medium text-slate-50">{o.description}</p>
                       <p className="text-xs text-slate-500">
-                        Due {new Date(o.dueDate).toLocaleDateString()}{d && ` · ${d.label}`}
+                        Due {new Date(o.dueDate).toLocaleDateString()} · {d.label}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-slate-50">{money(o.amount, o.currency)}</span>
                       {!settlement && <Badge tone={statusTone[o.status as ObligationStatus]}>{o.status.toLowerCase()}</Badge>}
-                      {!settlement && o.status !== "SETTLED" && d?.iOwe && (
+                      {!settlement && o.status !== "SETTLED" && d.iOwe && (
                         <Button onClick={() => settle.mutate(o)} disabled={settle.isPending}>Settle up</Button>
                       )}
                     </div>
@@ -255,10 +233,8 @@ function RuleForm({ meId, editing, onDone, onCancel }: {
   meId: number; editing: RecurringRule | null; onDone: () => void; onCancel: () => void;
 }) {
   const isEdit = !!editing;
-  const editDebtor = editing ? debtorOf(editing) : null;
-  const editCreditor = editing ? creditorOf(editing) : null;
-  const editOtherId = editing ? (editDebtor === meId ? editCreditor : editDebtor) : null;
-  const editDirection: "owed_to_me" | "i_owe" = editing && editDebtor === meId ? "i_owe" : "owed_to_me";
+  const editOtherId = editing ? (editing.debtorId === meId ? editing.creditorId : editing.debtorId) : null;
+  const editDirection: "owed_to_me" | "i_owe" = editing?.debtorId === meId ? "i_owe" : "owed_to_me";
 
   const [description, setDescription] = useState(editing?.description ?? "");
   const [category, setCategory] = useState(editing?.category ?? "RENT");
@@ -282,15 +258,15 @@ function RuleForm({ meId, editing, onDone, onCancel }: {
       const handle = otherUsername.trim().toLowerCase();
       const [other] = await api<User[]>("GET", `/auth/internal/users/by-username?usernames=${encodeURIComponent(handle)}`);
       if (!other) throw new Error(`No user "${handle}"`);
-      const memberUserIds = direction === "owed_to_me" ? [other.id, meId] : [meId, other.id];
       const body = {
         description, category, amount: Number(amount), currency: "INR",
         cadence, intervalDays: cadence === "CUSTOM" ? Number(intervalDays) : null,
-        memberUserIds,
+        debtorId: direction === "owed_to_me" ? other.id : meId,
+        creditorId: direction === "owed_to_me" ? meId : other.id,
       };
       return isEdit
         ? api("PATCH", `/recurring/${editing!.id}`, { ...body, nextDueDate: dueDate })
-        : api("POST", "/recurring", { ...body, groupId: null, firstDueDate: dueDate });
+        : api("POST", "/recurring", { ...body, firstDueDate: dueDate });
     },
     onSuccess: onDone,
     onError: (e) => alert(e instanceof Error ? e.message : `Failed to ${isEdit ? "update" : "create"} rule`),

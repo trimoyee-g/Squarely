@@ -142,12 +142,11 @@ public final class SmokeTest {
         check("personal debt recorded", "PERSONAL_DEBT".equals(pd.get("type").asText()) && pd.get("groupId").isNull(), "");
 
         System.out.println("== recurring rule + tick ==");
-        JsonNode rule = call(NOTIFY, "/recurring", "POST", priyaTok, Map.of(
-                "groupId", gid, "description", "Flat Rent", "category", "RENT", "amount", 20000, "currency", "INR",
-                "cadence", "MONTHLY", "firstDueDate", LocalDate.now().toString(),
-                "memberUserIds", List.of(priyaId, rahulId)), null, 201).body;
-        call(NOTIFY, "/recurring/run", "POST", priyaTok, null, null, 204);
-        JsonNode obs = call(NOTIFY, "/obligations", "GET", priyaTok, null, null, 200).body;
+        JsonNode rule = call(EXPENSES, "/recurring", "POST", priyaTok, Map.of(
+                "debtorId", rahulId, "creditorId", priyaId, "description", "Flat Rent", "category", "RENT", "amount", 20000, "currency", "INR",
+                "cadence", "MONTHLY", "firstDueDate", LocalDate.now().toString()), null, 201).body;
+        call(EXPENSES, "/recurring/run", "POST", priyaTok, null, null, 204);
+        JsonNode obs = call(EXPENSES, "/obligations", "GET", priyaTok, null, null, 200).body;
         boolean generated = false;
         for (JsonNode o : obs) if (o.get("recurringRuleId").asLong() == rule.get("id").asLong()) generated = true;
         check("recurring tick generated an obligation", generated, "");

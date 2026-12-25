@@ -1,10 +1,10 @@
-package com.squarely.notification.recurring;
+package com.squarely.expenses.recurring;
 
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 
-import static com.squarely.notification.domain.RecurringRule.Cadence.*;
+import static com.squarely.expenses.recurring.domain.RecurringRule.Cadence.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RecurrenceCalculatorTest {

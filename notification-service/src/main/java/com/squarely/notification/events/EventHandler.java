@@ -31,6 +31,7 @@ public class EventHandler {
             case Events.PAYMENT_ACKNOWLEDGED ->
                     onPaymentAcknowledged(eventId, json.readValue(payload, Events.PaymentAcknowledged.class));
             case Events.PAYMENT_DISPUTED -> onPaymentDisputed(eventId, json.readValue(payload, Events.PaymentDisputed.class));
+            case Events.BILL_REMINDER -> onBillReminder(eventId, json.readValue(payload, Events.BillReminder.class));
             default -> throw new IllegalArgumentException("Unknown event type: " + type);
         }
     }
@@ -56,5 +57,19 @@ public class EventHandler {
     private void onPaymentDisputed(String eventId, Events.PaymentDisputed e) {
         notifications.notify(eventId, e.fromUserId(), "PAYMENT_DISPUTED",
                 "Your payment was disputed: " + e.reason(), "SETTLEMENT", e.settlementId());
+    }
+
+    private void onBillReminder(String eventId, Events.BillReminder e) {
+        String bill = "%s (%s %s)".formatted(e.description(), e.currency(), e.amount());
+        String msg = switch (e.status()) {
+            case "UPCOMING" -> "Upcoming: %s due %s".formatted(bill, e.dueDate());
+            case "DUE" -> "Due today: " + bill;
+            case "OVERDUE" -> "Overdue: " + bill;
+            default -> throw new IllegalArgumentException("Unknown bill status: " + e.status());
+        };
+        String type = e.status().equals("OVERDUE") ? "PAYMENT_OVERDUE" : "PAYMENT_DUE";
+        for (long userId : new long[] {e.debtorId(), e.creditorId()}) {
+            notifications.notify(eventId, userId, type, msg, "OBLIGATION", e.obligationId());
+        }
     }
 }

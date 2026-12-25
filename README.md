@@ -37,8 +37,8 @@ flowchart TD
     eureka["discovery-service :8761<br/>Eureka registry"]
 
     auth["auth-service :8081<br/>JWT · BCrypt · refresh"]
-    expenses["expenses-service :8082<br/>groups · expenses · balances · settlements"]
-    notif["notification-service :8084<br/>recurring bills · notifications"]
+    expenses["expenses-service :8082<br/>groups · expenses · balances<br/>settlements · recurring bills"]
+    notif["notification-service :8084<br/>notifications"]
 
     redis[("Redis 7<br/>event stream · rate limits · login throttle")]
     pg[("PostgreSQL 16<br/>one instance · 3 DBs, one login each<br/>auth · expenses · notify")]
@@ -51,7 +51,7 @@ flowchart TD
     auth & expenses & notif --> pg
     expenses -- "username lookup" --> auth
 
-    expenses -- "expense.added<br/>payment.claimed / acknowledged / disputed" --> redis
+    expenses -- "expense.added<br/>payment.claimed / acknowledged / disputed<br/>bill.reminder" --> redis
     redis -- "event stream" --> notif
     gw -. "rate limits" .-> redis
     auth -. "login throttle" .-> redis
@@ -104,8 +104,8 @@ compose infra, start only the infra containers and point the service at them via
 | **discovery-service**    | 8761                   | in-memory registry                                        | Eureka server. Everything registers here; the gateway resolves `lb://` through it                                                                                        |
 | **gateway-service**      | 8080                   | stateless                                                 | Single public entrypoint: path-prefix routes, CORS, Redis leaky-bucket rate limit keyed on the JWT subject (IP only for anonymous callers), fail-closed                  |
 | **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup |
-| **expenses-service**     | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`, `ledger_entries`, `settlements` | Groups, membership, split calculation (equal/exact/percent/shares), append-only ledger, balances, debt simplification, settlement state machine, idempotency, optimistic locking |
-| **notification-service** | 8084 → 8080            | `notifications`, `recurring_rules`, `payment_obligations` | Event stream consumer, recurring-bill scheduler, in-app notifications, SSE stream                                                                                              |
+| **expenses-service**     | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`, `ledger_entries`, `settlements`, `recurring_rules`, `payment_obligations` | Groups, membership, split calculation (equal/exact/percent/shares), append-only ledger, balances, debt simplification, settlement state machine, recurring bills and their daily job, idempotency, optimistic locking |
+| **notification-service** | 8084 → 8080            | `notifications` | Event stream consumer, in-app notifications, SSE stream                                                                                              |
 
 Clients go through the gateway on `:8080`. The per-service host ports are published for
 direct debugging only — and every service validates its own JWT, so the gateway is **not** a
@@ -134,6 +134,7 @@ One Redis stream, `events`. Each entry is a type and a JSON payload; the contrac
 | `payment.claimed`      | expenses | notification | Payer says "I've paid" → receiver asked to confirm               |
 | `payment.acknowledged` | expenses | notification | Receiver confirms → ledger entry written in the same transaction |
 | `payment.disputed`     | expenses | notification | Receiver rejects the claim → payer notified                      |
+| `bill.reminder`        | expenses | notification | Recurring bill upcoming, due or overdue → both people reminded   |
 
 Expenses publishes after its transaction commits and caps the stream at about 10,000 entries.
 Notification polls every second through a consumer group. A failed event is retried after 30
@@ -149,8 +150,8 @@ Squarely/
 ├── discovery-service/       # :8761 — Eureka (@EnableEurekaServer)
 ├── gateway-service/         # :8080 — routes live in application.yml
 ├── auth-service/            # :8081 — api/ domain/ repo/ service/ + Flyway migrations
-├── expenses-service/        # :8082 — group/ (split/ SplitCalculator), ledger/ (debt/, settlement/)
-├── notification-service/    # :8084 — + recurring/ (RecurrenceCalculator, scheduler)
+├── expenses-service/        # :8082 — group/ (split/ SplitCalculator), ledger/ (debt/, settlement/), recurring/
+├── notification-service/    # :8084 — events/ (stream consumer), api/ service/
 ├── infra/                   # Dockerfile (parametrized by SERVICE), init-multi-db.sh
 └── frontend/                # React SPA — api.ts, auth.tsx, ui.tsx, pages/
 ```
@@ -198,10 +199,18 @@ revocation back too, making reuse detection a silent no-op.
 > thing that refreshes and is the place to enforce it. If flaky-network logouts show up, the
 > fix is a `revoked_at` grace window — noted in `AuthService.refresh()`, not built.
 
-**A recurring rule is a 1:1 IOU, not a group split.** `memberUserIds` is always exactly
-`[debtorId, creditorId]` — order encodes direction, so no "who pays whom" field was needed.
-Settling one creates a **real** settlement via the same `POST /settlements`, then
-cross-references the id back onto the obligation. One settlement lifecycle, not two.
+**A recurring rule is a 1:1 IOU, not a group split.** It has one debtor and one creditor. Each
+generated bill copies both, so editing or deleting the rule never changes who owes an existing
+bill.
+
+**Settling a bill is one call and one transaction.** `POST /obligations/{id}/settle` records the
+debt, opens a normal settlement for it and links the two. The bill row is locked while that
+happens, so a double click gets the same settlement back. From there it is the usual
+claim → acknowledge handshake: one settlement lifecycle, not two.
+
+**The daily bill job runs on one copy.** Each run first takes a Postgres advisory lock and skips
+if another copy holds it. Reruns are harmless: a bill is unique per rule and due date, and a
+reminder is only sent when a bill changes status.
 
 **Notifications are allowed to get lost; money isn't.** Events are published after the commit,
 so a rollback never sends one. If Redis is down or the service crashes in that gap, the
@@ -212,10 +221,6 @@ and slower delivery, for messages whose content is always visible in the app any
 **Redelivery can't notify twice.** An event is handled in one transaction, and
 `(event_id, user_id)` is UNIQUE on `notifications`, where the event ID is the stream entry's ID.
 A retry of something already handled is a no-op.
-
-**A stream for cross-service events, direct calls for same-service work.** Recurring due/overdue
-notifications never leave notification-service, so they're a method call — no event, no
-redelivery semantics for something already in the same transaction.
 
 **Gateway routes, it doesn't authenticate.** One public port, explicit path-prefix routes,
 CORS, and a Redis leaky bucket (20 req/s, 5 on `/auth`; over the limit is a 429, never a

@@ -64,12 +64,12 @@ spring:
         - id: expenses
           uri: lb://expenses-service
           predicates:
-            - Path=/groups/**,/expenses/**,/balances/**,/settlements/**,/personal-debts/**,/ledger/**
+            - Path=/groups/**,/expenses/**,/balances/**,/settlements/**,/personal-debts/**,/ledger/**,/recurring/**,/obligations/**
 
         - id: notification
           uri: lb://notification-service
           predicates:
-            - Path=/notifications/**,/recurring/**,/obligations/**
+            - Path=/notifications/**
 
 # Same secret as the services — the gateway only *verifies* tokens, to key rate limits on the
 # user (UserKeyResolver). It issues nothing and authorises nothing; services validate too.

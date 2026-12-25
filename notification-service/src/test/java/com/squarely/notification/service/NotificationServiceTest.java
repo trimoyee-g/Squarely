@@ -35,7 +35,7 @@ class NotificationServiceTest {
     void notifyPersistsAndReturnsNotification() {
         when(repo.save(any())).thenAnswer(inv -> notif(1L, 5L));
         // no SSE subscribers -> push is a no-op, must not throw
-        var n = service.notify(5L, "PAYMENT_DUE", "msg", "OBLIGATION", 1L);
+        var n = service.notify("1-0", 5L, "PAYMENT_DUE", "msg", "OBLIGATION", 1L);
         assertEquals(5L, n.getUserId());
         verify(repo).save(any(Notification.class));
     }
@@ -86,7 +86,7 @@ class NotificationServiceTest {
                 new java.util.concurrent.ConcurrentHashMap<>(java.util.Map.of(
                         5L, new java.util.concurrent.CopyOnWriteArrayList<>(List.of(emitter)))));
 
-        service.notify(5L, "PAYMENT_DUE", "msg", "OBLIGATION", 1L);
+        service.notify("1-0", 5L, "PAYMENT_DUE", "msg", "OBLIGATION", 1L);
 
         verify(emitter).send(any(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.SseEventBuilder.class));
     }
@@ -102,7 +102,7 @@ class NotificationServiceTest {
         ReflectionTestUtils.setField(service, "emitters",
                 new java.util.concurrent.ConcurrentHashMap<>(java.util.Map.of(5L, live)));
 
-        assertDoesNotThrow(() -> service.notify(5L, "PAYMENT_DUE", "msg", "OBLIGATION", 1L));
+        assertDoesNotThrow(() -> service.notify("1-0", 5L, "PAYMENT_DUE", "msg", "OBLIGATION", 1L));
         assertTrue(live.isEmpty(), "the dead emitter is unregistered");
     }
 
@@ -122,6 +122,6 @@ class NotificationServiceTest {
                 ReflectionTestUtils.getField(service, "emitters");
         assertEquals(1, emitters.get(5L).size());
 
-        assertDoesNotThrow(() -> service.notify(5L, "PAYMENT_DUE", "msg", "OBLIGATION", 1L));
+        assertDoesNotThrow(() -> service.notify("1-0", 5L, "PAYMENT_DUE", "msg", "OBLIGATION", 1L));
     }
 }

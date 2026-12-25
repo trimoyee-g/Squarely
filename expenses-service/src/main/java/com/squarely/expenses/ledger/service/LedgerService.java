@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /** Append-only writes into the ledger. Nothing here mutates an existing row. */
@@ -31,6 +32,12 @@ public class LedgerService {
             ledger.save(new LedgerEntry(e.groupId(), userId, e.paidByUserId(),
                     owed, e.currency(), EntryType.EXPENSE, "EXPENSE", e.expenseId()));
         });
+    }
+
+    @Transactional
+    public void recordBill(long billId, long debtorId, long creditorId, BigDecimal amount, String currency) {
+        ledger.save(new LedgerEntry(null, debtorId, creditorId, amount, currency,
+                EntryType.PERSONAL_DEBT, "OBLIGATION", billId));
     }
 
     @Transactional
