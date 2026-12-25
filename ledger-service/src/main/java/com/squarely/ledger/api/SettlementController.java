@@ -24,7 +24,7 @@ public class SettlementController {
     @ResponseStatus(HttpStatus.CREATED)
     public SettlementView create(@Valid @RequestBody CreateSettlementRequest req,
                                  @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
-        return service.create(req, idempotencyKey);
+        return service.create(req, AuthContext.userId(), idempotencyKey);
     }
 
     @PostMapping("/{id}/claim")

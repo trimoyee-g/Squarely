@@ -36,7 +36,7 @@ public class LedgerController {
     @PostMapping("/personal-debts")
     @ResponseStatus(HttpStatus.CREATED)
     public LedgerEntryView createPersonalDebt(@Valid @RequestBody CreatePersonalDebtRequest req) {
-        return ledger.createPersonalDebt(req);
+        return ledger.createPersonalDebt(req, AuthContext.userId());
     }
 
     // --- ledger / audit ---
@@ -48,6 +48,6 @@ public class LedgerController {
     @PostMapping("/ledger/{entryId}/reverse")
     @ResponseStatus(HttpStatus.CREATED)
     public LedgerEntryView reverse(@PathVariable long entryId) {
-        return ledger.reverse(entryId);
+        return ledger.reverse(entryId, AuthContext.userId());
     }
 }

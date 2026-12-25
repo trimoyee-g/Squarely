@@ -53,7 +53,7 @@ class SettlementServiceTest {
 
     @Test
     void createRejectsPayerEqualsReceiver() {
-        var ex = assertThrows(ResponseStatusException.class, () -> service.create(req(1L, 1L), null));
+        var ex = assertThrows(ResponseStatusException.class, () -> service.create(req(1L, 1L), 1L, null));
         assertEquals(400, ex.getStatusCode().value());
     }
 
@@ -62,7 +62,7 @@ class SettlementServiceTest {
         when(settlements.findByIdempotencyKey("key-1"))
                 .thenReturn(Optional.of(settlement(50L, SettlementStatus.PENDING)));
 
-        SettlementView v = service.create(req(1L, 2L), "key-1");
+        SettlementView v = service.create(req(1L, 2L), 1L,"key-1");
         assertEquals(50L, v.id());
         verify(settlements, never()).saveAndFlush(any());  // no duplicate insert
     }
@@ -76,7 +76,7 @@ class SettlementServiceTest {
             return s;
         });
 
-        SettlementView v = service.create(req(1L, 2L), "key-1");
+        SettlementView v = service.create(req(1L, 2L), 1L,"key-1");
         assertEquals(60L, v.id());
         assertEquals(SettlementStatus.PENDING, v.status());
     }
@@ -88,7 +88,7 @@ class SettlementServiceTest {
                 .thenReturn(Optional.of(settlement(70L, SettlementStatus.PENDING))); // after race
         when(settlements.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("dup"));
 
-        SettlementView v = service.create(req(1L, 2L), "key-1");
+        SettlementView v = service.create(req(1L, 2L), 1L,"key-1");
         assertEquals(70L, v.id());
     }
 
@@ -101,7 +101,7 @@ class SettlementServiceTest {
             return s;
         });
 
-        SettlementView v = service.create(req(1L, 2L), null);
+        SettlementView v = service.create(req(1L, 2L), 1L,null);
         assertEquals(61L, v.id());
         verify(settlements, never()).findByIdempotencyKey(any());
     }
@@ -112,7 +112,7 @@ class SettlementServiceTest {
         when(settlements.findByIdempotencyKey("key-1")).thenReturn(Optional.empty());
         when(settlements.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("dup"));
 
-        var ex = assertThrows(ResponseStatusException.class, () -> service.create(req(1L, 2L), "key-1"));
+        var ex = assertThrows(ResponseStatusException.class, () -> service.create(req(1L, 2L), 1L,"key-1"));
         assertEquals(409, ex.getStatusCode().value());
     }
 

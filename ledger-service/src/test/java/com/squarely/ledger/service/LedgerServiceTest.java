@@ -66,7 +66,7 @@ class LedgerServiceTest {
     @Test
     void createPersonalDebtRejectsSelfDebt() {
         var req = new CreatePersonalDebtRequest(1L, 1L, new BigDecimal("10.00"), "inr");
-        var ex = assertThrows(ResponseStatusException.class, () -> service.createPersonalDebt(req));
+        var ex = assertThrows(ResponseStatusException.class, () -> service.createPersonalDebt(req, 1L));
         assertEquals(400, ex.getStatusCode().value());
     }
 
@@ -75,7 +75,7 @@ class LedgerServiceTest {
         when(ledger.save(any())).thenAnswer(inv -> withId(9L, inv.getArgument(0)));
         var req = new CreatePersonalDebtRequest(2L, 1L, new BigDecimal("10.00"), "inr");
 
-        LedgerEntryView v = service.createPersonalDebt(req);
+        LedgerEntryView v = service.createPersonalDebt(req, 1L);
         assertEquals(9L, v.id());
         assertEquals("INR", v.currency());
         assertEquals(EntryType.PERSONAL_DEBT, v.type());
@@ -84,7 +84,7 @@ class LedgerServiceTest {
     @Test
     void reverseNotFoundThrows404() {
         when(ledger.findById(1L)).thenReturn(Optional.empty());
-        var ex = assertThrows(ResponseStatusException.class, () -> service.reverse(1L));
+        var ex = assertThrows(ResponseStatusException.class, () -> service.reverse(1L, 1L));
         assertEquals(404, ex.getStatusCode().value());
     }
 
@@ -93,7 +93,7 @@ class LedgerServiceTest {
         var rev = new LedgerEntry(5L, 1L, 2L, new BigDecimal("10.00"), "INR",
                 EntryType.REVERSAL, "REVERSAL", 3L);
         when(ledger.findById(1L)).thenReturn(Optional.of(withId(1L, rev)));
-        var ex = assertThrows(ResponseStatusException.class, () -> service.reverse(1L));
+        var ex = assertThrows(ResponseStatusException.class, () -> service.reverse(1L, 2L));
         assertEquals(409, ex.getStatusCode().value());
     }
 
@@ -104,7 +104,7 @@ class LedgerServiceTest {
         when(ledger.findById(1L)).thenReturn(Optional.of(withId(1L, orig)));
         when(ledger.saveAndFlush(any())).thenAnswer(inv -> withId(2L, inv.getArgument(0)));
 
-        LedgerEntryView v = service.reverse(1L);
+        LedgerEntryView v = service.reverse(1L, 1L);
         assertEquals(EntryType.REVERSAL, v.type());
         assertEquals(1L, v.debtorId());   // swapped: original creditor now owes
         assertEquals(2L, v.creditorId());
@@ -116,7 +116,7 @@ class LedgerServiceTest {
                 EntryType.EXPENSE, "EXPENSE", 100L);
         when(ledger.findById(1L)).thenReturn(Optional.of(withId(1L, orig)));
         when(ledger.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("dup"));
-        var ex = assertThrows(ResponseStatusException.class, () -> service.reverse(1L));
+        var ex = assertThrows(ResponseStatusException.class, () -> service.reverse(1L, 1L));
         assertEquals(409, ex.getStatusCode().value());
     }
 }

@@ -42,7 +42,7 @@ class SettlementControllerTest {
     void createForwardsTheIdempotencyKey() {
         var req = new CreateSettlementRequest(5L, 1L, 2L, new BigDecimal("30.00"), "inr");
         controller.create(req, "key-1");
-        verify(service).create(req, "key-1");
+        verify(service).create(req, ACTING_USER, "key-1");
     }
 
     @Test

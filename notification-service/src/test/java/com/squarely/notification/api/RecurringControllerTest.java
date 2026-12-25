@@ -120,14 +120,14 @@ class RecurringControllerTest {
     @Test
     void settleAcceptsASettlementId() {
         controller.settle(7L, new SettleObligationRequest(42L));
-        verify(service).settle(7L, 42L);
+        verify(service).settle(7L, ACTING_USER, 42L);
     }
 
     /** Settling a cash payment sends no body at all — that must not NPE. */
     @Test
     void settleWithNoBodySettlesWithoutASettlementId() {
         controller.settle(7L, null);
-        verify(service).settle(7L, null);
+        verify(service).settle(7L, ACTING_USER, null);
     }
 
     @Test

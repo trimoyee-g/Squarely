@@ -187,4 +187,43 @@ class LedgerIntegrationTest {
         mvc.perform(as(2L, post("/settlements/" + id + "/claim")))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void strangerCannotCreateADebtBetweenTwoOtherPeople() throws Exception {
+        mvc.perform(as(3L, post("/personal-debts")).contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00", "currency", "inr"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void onlyTheCreditorCanReverseAnEntry() throws Exception {
+        long id = json.readTree(mvc.perform(as(1L, post("/personal-debts")).contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00", "currency", "inr"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+
+        mvc.perform(as(3L, post("/ledger/" + id + "/reverse"))).andExpect(status().isForbidden());
+        mvc.perform(as(1L, post("/ledger/" + id + "/reverse"))).andExpect(status().isForbidden());
+        mvc.perform(as(2L, post("/ledger/" + id + "/reverse"))).andExpect(status().isCreated());
+    }
+
+    @Test
+    void onlyThePayerCanCreateASettlement() throws Exception {
+        var req = body(Map.of("groupId", 5, "fromUserId", 1, "toUserId", 2, "amount", "30.00", "currency", "inr"));
+        for (long notPayer : new long[] {2L, 3L}) {
+            mvc.perform(as(notPayer, post("/settlements")).contentType(MediaType.APPLICATION_JSON).content(req))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    void reusingSomeoneElsesIdempotencyKeyDoesNotLeakTheirSettlement() throws Exception {
+        mvc.perform(as(1L, post("/settlements")).header("Idempotency-Key", "idem-owned-by-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("fromUserId", 1, "toUserId", 2, "amount", "30.00", "currency", "inr"))))
+                .andExpect(status().isCreated());
+        mvc.perform(as(3L, post("/settlements")).header("Idempotency-Key", "idem-owned-by-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("fromUserId", 3, "toUserId", 2, "amount", "5.00", "currency", "inr"))))
+                .andExpect(status().isConflict());
+    }
 }
