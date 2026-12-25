@@ -19,7 +19,6 @@
 
     <modules>
         <module>common</module>
-        <module>outbox</module>
         <module>discovery-service</module>
         <module>gateway-service</module>
         <module>auth-service</module>
@@ -50,11 +49,6 @@
             <dependency>
                 <groupId>com.squarely</groupId>
                 <artifactId>common</artifactId>
-                <version>0.1.0</version>
-            </dependency>
-            <dependency>
-                <groupId>com.squarely</groupId>
-                <artifactId>outbox</artifactId>
                 <version>0.1.0</version>
             </dependency>
             <dependency>

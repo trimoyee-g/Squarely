@@ -14,11 +14,11 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
-  kafka:
-    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      timeout: 1s
+      connect-timeout: 1s
   cloud:
     openfeign:
       client:
@@ -37,6 +37,9 @@ management:
     web:
       exposure:
         include: health,info
+  health:
+    redis:
+      enabled: false
 
 eureka:
   client:

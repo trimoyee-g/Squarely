@@ -1,8 +1,7 @@
 package com.squarely.expenses.group.service;
 
 import com.squarely.common.events.Events;
-import com.squarely.common.events.Topics;
-import com.squarely.outbox.Outbox;
+import com.squarely.expenses.events.EventPublisher;
 import com.squarely.expenses.group.api.Dtos.*;
 import com.squarely.expenses.group.client.UserDirectory;
 import com.squarely.expenses.group.domain.Expense;
@@ -33,16 +32,16 @@ public class GroupService {
     private final MemberRepository members;
     private final ExpenseRepository expenses;
     private final LedgerService ledger;
-    private final Outbox outbox;
+    private final EventPublisher events;
     private final UserDirectory users;
 
     public GroupService(GroupRepository groups, MemberRepository members,
-            ExpenseRepository expenses, LedgerService ledger, Outbox outbox, UserDirectory users) {
+            ExpenseRepository expenses, LedgerService ledger, EventPublisher events, UserDirectory users) {
         this.groups = groups;
         this.members = members;
         this.expenses = expenses;
         this.ledger = ledger;
-        this.outbox = outbox;
+        this.events = events;
         this.users = users;
     }
 
@@ -112,7 +111,7 @@ public class GroupService {
                 saved.getAmount(), saved.getCurrency(), saved.getPaidByUserId(),
                 owed, Instant.now());
         ledger.recordExpense(added);
-        publish(Topics.EXPENSE_ADDED, Long.toString(groupId), added);
+        events.publishAfterCommit(Events.EXPENSE_ADDED, added);
 
         return toView(saved, owed);
     }
@@ -131,17 +130,6 @@ public class GroupService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         requireMember(e.getGroupId(), userId);
         return toView(e, splitsOf(e));
-    }
-
-    /**
-     * Writes the event to the outbox in this same transaction, so it commits
-     * atomically with the
-     * expense — a rolled-back expense leaves no event, and a committed one cannot
-     * lose its event to
-     * a broker outage. {@link Outbox} / OutboxRelay handle the actual publish.
-     */
-    private void publish(String topic, String key, Object event) {
-        outbox.append(topic, key, event);
     }
 
     public boolean isMember(long groupId, long userId) {

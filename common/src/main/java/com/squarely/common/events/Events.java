@@ -2,16 +2,20 @@ package com.squarely.common.events;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.util.List;
 import java.util.Map;
 
-/**
- * Event payloads carried on Kafka. Nested records so all contracts live in one file.
- * JSON-serialized (see each service's KafkaConfig).
- */
+/** The event contract between services: one Redis stream, each entry a type and a JSON payload. */
 public final class Events {
     private Events() {}
+
+    public static final String STREAM = "events";
+    public static final String TYPE = "type";
+    public static final String PAYLOAD = "payload";
+
+    public static final String EXPENSE_ADDED = "expense.added";
+    public static final String PAYMENT_CLAIMED = "payment.claimed";
+    public static final String PAYMENT_ACKNOWLEDGED = "payment.acknowledged";
+    public static final String PAYMENT_DISPUTED = "payment.disputed";
 
     /** Published by expenses-service when an expense is created. Notify consumes it. */
     public record ExpenseAdded(
@@ -52,14 +56,4 @@ public final class Events {
             long disputedByUserId,
             String reason,
             Instant disputedAt) {}
-
-    /** Published by notification-service scheduler when a recurring obligation comes due. */
-    public record PaymentDue(
-            long obligationId,
-            long recurringRuleId,
-            List<Long> memberUserIds,
-            BigDecimal amount,
-            String currency,
-            String description,
-            LocalDate dueDate) {}
 }

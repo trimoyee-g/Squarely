@@ -16,6 +16,7 @@ public final class Repos {
         List<Notification> findByUserIdOrderByCreatedAtDesc(Long userId);
         List<Notification> findByUserIdAndReadFalseOrderByCreatedAtDesc(Long userId);
         long countByUserIdAndReadFalse(Long userId);
+        boolean existsByEventId(String eventId);
     }
 
     public interface RecurringRuleRepository extends JpaRepository<RecurringRule, Long> {

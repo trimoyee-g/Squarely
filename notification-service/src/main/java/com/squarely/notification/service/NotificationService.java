@@ -29,7 +29,12 @@ public class NotificationService {
 
     @Transactional
     public Notification notify(Long userId, String type, String message, String refType, Long refId) {
-        Notification saved = repo.save(new Notification(userId, type, message, refType, refId));
+        return notify(null, userId, type, message, refType, refId);
+    }
+
+    @Transactional
+    public Notification notify(String eventId, Long userId, String type, String message, String refType, Long refId) {
+        Notification saved = repo.save(new Notification(eventId, userId, type, message, refType, refId));
         push(userId, saved);
         return saved;
     }

@@ -1,8 +1,7 @@
 package com.squarely.expenses.ledger.service;
 
 import com.squarely.common.events.Events;
-import com.squarely.common.events.Topics;
-import com.squarely.outbox.Outbox;
+import com.squarely.expenses.events.EventPublisher;
 import com.squarely.expenses.group.service.GroupService;
 import com.squarely.expenses.ledger.api.Dtos.*;
 import com.squarely.expenses.ledger.domain.LedgerEntry;
@@ -33,14 +32,14 @@ public class SettlementService {
 
     private final SettlementRepository settlements;
     private final LedgerRepository ledger;
-    private final Outbox outbox;
+    private final EventPublisher events;
     private final GroupService groups;
 
     public SettlementService(SettlementRepository settlements, LedgerRepository ledger,
-                             Outbox outbox, GroupService groups) {
+                             EventPublisher events, GroupService groups) {
         this.settlements = settlements;
         this.ledger = ledger;
-        this.outbox = outbox;
+        this.events = events;
         this.groups = groups;
     }
 
@@ -95,7 +94,7 @@ public class SettlementService {
         s.setClaimedAt(Instant.now());
         if (utr != null && !utr.isBlank()) s.setUtr(utr);
         settlements.save(s);
-        publish(Topics.PAYMENT_CLAIMED, Long.toString(id), new Events.PaymentClaimed(
+        events.publishAfterCommit(Events.PAYMENT_CLAIMED, new Events.PaymentClaimed(
                 s.getId(), s.getIdempotencyKey(), s.getFromUserId(), s.getToUserId(),
                 s.getAmount(), s.getCurrency(), s.getUtr(), s.getClaimedAt()));
         return toView(s);
@@ -119,7 +118,7 @@ public class SettlementService {
             // Ledger entry for this settlement already exists — no double credit.
         }
 
-        publish(Topics.PAYMENT_ACKNOWLEDGED, Long.toString(id), new Events.PaymentAcknowledged(
+        events.publishAfterCommit(Events.PAYMENT_ACKNOWLEDGED, new Events.PaymentAcknowledged(
                 s.getId(), s.getFromUserId(), s.getToUserId(), actingUserId, s.getAcknowledgedAt()));
         return toView(s);
     }
@@ -132,7 +131,7 @@ public class SettlementService {
         s.setDisputeReason(reason);
         s.setDisputedAt(Instant.now());
         settlements.save(s);
-        publish(Topics.PAYMENT_DISPUTED, Long.toString(id), new Events.PaymentDisputed(
+        events.publishAfterCommit(Events.PAYMENT_DISPUTED, new Events.PaymentDisputed(
                 s.getId(), s.getFromUserId(), s.getToUserId(), actingUserId, reason, s.getDisputedAt()));
         return toView(s);
     }
@@ -150,16 +149,6 @@ public class SettlementService {
     public List<SettlementView> listForUser(long userId) {
         return settlements.findByFromUserIdOrToUserIdOrderByCreatedAtDesc(userId, userId)
                 .stream().map(this::toView).toList();
-    }
-
-    /**
-     * Writes the event to the outbox in this same transaction, so it commits atomically with the
-     * settlement transition — a rolled-back or optimistically-locked-out transition leaves no event,
-     * and a committed one cannot lose its event to a broker outage. {@link Outbox} / OutboxRelay
-     * handle the actual publish.
-     */
-    private void publish(String topic, String key, Object event) {
-        outbox.append(topic, key, event);
     }
 
     private Settlement load(long id) {

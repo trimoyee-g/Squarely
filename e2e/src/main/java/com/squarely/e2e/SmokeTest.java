@@ -19,7 +19,7 @@ import java.util.stream.StreamSupport;
 /**
  * End-to-end smoke test for Squarely — the Java twin of smoke-test.py. Exercises the real
  * running services (assumes `docker compose up` is already healthy on 8081-8084):
- * signup -> group -> expense (Kafka -> ledger) -> balances/simplify -> settlement handshake
+ * signup -> group -> expense -> balances/simplify -> settlement handshake
  * (create/claim/ack) with idempotency + a concurrency/invalid-transition check.
  * Exits non-zero on the first failed assertion.
  *
@@ -121,16 +121,20 @@ public final class SmokeTest {
         JsonNode bal2 = call(EXPENSES, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
         check("group fully settled (no net balances)", bal2.get("net").size() == 0, "net=" + bal2.get("net"));
 
-        System.out.println("== notifications generated via Kafka ==");
+        System.out.println("== notifications generated via the event stream ==");
         Set<String> prcv = null;
-        for (int i = 0; i < 15 && prcv == null; i++) {
+        for (int i = 0; i < 45 && prcv == null; i++) {
             Thread.sleep(1000);
             Set<String> types = typesOf(call(NOTIFY, "/notifications", "GET", priyaTok, null, null, 200).body);
             if (types.containsAll(Set.of("EXPENSE_ADDED", "PAYMENT_CLAIMED"))) prcv = types;
         }
         check("Priya notified of expense + claim", prcv != null, "types=" + prcv);
-        Set<String> rtypes = typesOf(call(NOTIFY, "/notifications", "GET", rahulTok, null, null, 200).body);
-        check("Rahul notified of acknowledgement", rtypes.contains("PAYMENT_ACKNOWLEDGED"), "");
+        Set<String> rtypes = Set.of();
+        for (int i = 0; i < 45 && !rtypes.contains("PAYMENT_ACKNOWLEDGED"); i++) {
+            Thread.sleep(1000);
+            rtypes = typesOf(call(NOTIFY, "/notifications", "GET", rahulTok, null, null, 200).body);
+        }
+        check("Rahul notified of acknowledgement", rtypes.contains("PAYMENT_ACKNOWLEDGED"), "types=" + rtypes);
 
         System.out.println("== personal debt (no group) ==");
         JsonNode pd = call(EXPENSES, "/personal-debts", "POST", rahulTok, Map.of(

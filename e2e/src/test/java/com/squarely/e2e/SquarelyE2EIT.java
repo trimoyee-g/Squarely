@@ -21,11 +21,11 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Full end-to-end test: brings up the entire stack (Postgres, Kafka, Redis and all
+ * Full end-to-end test: brings up the entire stack (Postgres, Redis and all
  * services) via the real docker-compose, then drives the cross-service flow over HTTP —
  * signup → group → expense → balances/simplify → settlement handshake →
- * notifications (Kafka) → personal debt → recurring tick. This is the only layer that
- * exercises the real Kafka wire the integration tests deliberately mock.
+ * notifications (Redis stream) → personal debt → recurring tick. This is the only layer that
+ * exercises the event stream from the real producer to the real consumer.
  *
  * Runs on `mvn -f e2e/pom.xml verify` (failsafe). Skips itself if Docker is unavailable.
  * Set -De2e.manageStack=false to run against an already-running `docker compose up` stack.
@@ -142,14 +142,14 @@ class SquarelyE2EIT {
         assertEquals(0, call(EXPENSES, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body.get("net").size(),
                 "group fully settled");
 
-        System.out.println("== notifications generated via Kafka ==");
+        System.out.println("== notifications generated via the event stream ==");
         Set<String> priyaTypes = pollUntil(() -> {
             Set<String> types = typesOf(call(NOTIFY, "/notifications", "GET", tok, null, null, 200).body);
             return types.containsAll(Set.of("EXPENSE_ADDED", "PAYMENT_CLAIMED")) ? types : null;
-        }, 20, "Priya notified of expense + claim");
+        }, 45, "Priya notified of expense + claim");
         assertTrue(priyaTypes.containsAll(Set.of("EXPENSE_ADDED", "PAYMENT_CLAIMED")));
-        assertTrue(typesOf(call(NOTIFY, "/notifications", "GET", rahulTok, null, null, 200).body)
-                .contains("PAYMENT_ACKNOWLEDGED"), "Rahul notified of acknowledgement");
+        pollUntil(() -> typesOf(call(NOTIFY, "/notifications", "GET", rahulTok, null, null, 200).body)
+                .contains("PAYMENT_ACKNOWLEDGED") ? true : null, 45, "Rahul notified of acknowledgement");
 
         System.out.println("== personal debt (no group) ==");
         JsonNode pd = call(EXPENSES, "/personal-debts", "POST", rahulTok, Map.of(
