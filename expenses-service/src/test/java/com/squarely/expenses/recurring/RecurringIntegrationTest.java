@@ -1,13 +1,13 @@
 package com.squarely.expenses.recurring;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Events;
 import com.squarely.common.security.JwtService;
 import com.squarely.expenses.recurring.service.RecurringService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.data.domain.Range;
@@ -18,7 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -43,7 +43,7 @@ class RecurringIntegrationTest {
 
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Container
     @ServiceConnection(name = "redis")
@@ -98,7 +98,7 @@ class RecurringIntegrationTest {
         JsonNode rule = read(as(10L, withBody(post("/recurring"), rent(11L, 10L))));
 
         assertEquals(10L, rule.get("createdBy").asLong());
-        assertEquals("INR", rule.get("currency").asText());
+        assertEquals("INR", rule.get("currency").asString());
         for (long userId : new long[] {10L, 11L}) {
             mvc.perform(as(userId, get("/recurring"))).andExpect(jsonPath("$.length()").value(1))
                     .andExpect(jsonPath("$[0].debtorId").value(11))
@@ -175,13 +175,13 @@ class RecurringIntegrationTest {
         for (long other : new long[] {51L, 52L}) {
             mvc.perform(as(other, post("/obligations/" + bill + "/settle"))).andExpect(status().isForbidden());
         }
-        assertEquals("DUE", billsOf(50L).get(0).get("status").asText());
+        assertEquals("DUE", billsOf(50L).get(0).get("status").asString());
 
         JsonNode settlement = read(as(50L, post("/obligations/" + bill + "/settle")));
 
         assertEquals(50L, settlement.get("fromUserId").asLong());
         assertEquals(51L, settlement.get("toUserId").asLong());
-        assertEquals("SETTLED", billsOf(50L).get(0).get("status").asText());
+        assertEquals("SETTLED", billsOf(50L).get(0).get("status").asString());
         assertEquals(settlement.get("id").asLong(), billsOf(50L).get(0).get("settlementId").asLong());
     }
 
@@ -228,7 +228,7 @@ class RecurringIntegrationTest {
         tick.join();
 
         JsonNode settled = billsOf(80L).get(0);
-        assertEquals("SETTLED", settled.get("status").asText());
+        assertEquals("SETTLED", settled.get("status").asString());
         assertTrue(settled.get("settlementId").isNumber());
     }
 

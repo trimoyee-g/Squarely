@@ -1,7 +1,6 @@
 package com.squarely.notification.events;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Events;
 import com.squarely.notification.repo.Repos.NotificationRepository;
 import com.squarely.notification.service.NotificationService;
@@ -30,7 +29,7 @@ class EventHandlerTest {
     @Mock NotificationService notifications;
 
     @Mock NotificationRepository repo;
-    final ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule());
+    final ObjectMapper json = new ObjectMapper();
 
     private void handle(String type, Object event) throws Exception {
         new EventHandler(notifications, repo, json).handle("1-0", type, json.writeValueAsString(event));

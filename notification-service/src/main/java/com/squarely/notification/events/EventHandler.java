@@ -1,7 +1,6 @@
 package com.squarely.notification.events;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Events;
 import com.squarely.notification.repo.Repos.NotificationRepository;
 import com.squarely.notification.service.NotificationService;
@@ -23,7 +22,7 @@ public class EventHandler {
     }
 
     @Transactional
-    public void handle(String eventId, String type, String payload) throws JsonProcessingException {
+    public void handle(String eventId, String type, String payload) {
         if (repo.existsByEventId(eventId)) return;
         switch (String.valueOf(type)) {
             case Events.EXPENSE_ADDED -> onExpenseAdded(eventId, json.readValue(payload, Events.ExpenseAdded.class));

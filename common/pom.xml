@@ -18,7 +18,7 @@
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <!-- for org.springframework.dao.OptimisticLockingFailureException in the shared
              exception handler; the web/security starters don't pull spring-tx in. -->
