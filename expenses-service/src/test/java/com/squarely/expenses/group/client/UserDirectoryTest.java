@@ -39,7 +39,7 @@ class UserDirectoryTest {
 
     @DynamicPropertySource
     static void pointAtFakeAuth(DynamicPropertyRegistry registry) {
-        registry.add("spring.cloud.openfeign.client.config.auth-service.url",
+        registry.add("AUTH_SERVICE_URL",
                 () -> "http://localhost:" + auth.getAddress().getPort());
     }
 

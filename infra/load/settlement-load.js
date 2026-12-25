@@ -1,8 +1,9 @@
 // k6 load test: full settlement lifecycle (create -> claim -> acknowledge) through the gateway.
 //
-// Run:  k6 run infra/load/settlement-load.js        (stack must be up: docker compose up -d)
+// Run:  docker run --rm -i --network squarely_default grafana/k6 run - < infra/load/settlement-load.js
+//       (stack must be up: docker compose up -d. The services have no host ports, so k6 joins their network.)
 //
-// Measured path is the real one: gateway -> Eureka LB -> expenses-service -> Postgres, with JWT
+// Measured path is the real one: gateway -> expenses-service -> Postgres, with JWT
 // auth and the Redis rate limiter in front. The Redis stream publish happens after commit, so the
 // PaymentClaimed/PaymentAcknowledged sends are included in the write latency too.
 //
@@ -17,8 +18,8 @@ import { check, fail } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 import exec from 'k6/execution';
 
-const GATEWAY = __ENV.GATEWAY || 'http://localhost:8080';
-const AUTH_DIRECT = __ENV.AUTH_DIRECT || 'http://localhost:8081'; // setup only, dodges the 5 req/s signup bucket
+const GATEWAY = __ENV.GATEWAY || 'http://gateway-service:8080';
+const AUTH_DIRECT = __ENV.AUTH_DIRECT || 'http://auth-service:8080'; // setup only, dodges the 5 req/s signup bucket
 const PAIRS = parseInt(__ENV.PAIRS || '40');                      // 40 pairs => ~400 iters/s ceiling before rate limits bite
 
 const rateLimited = new Counter('rate_limited_429');

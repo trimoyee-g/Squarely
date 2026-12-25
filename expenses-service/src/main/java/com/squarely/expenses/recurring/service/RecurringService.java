@@ -110,7 +110,8 @@ public class RecurringService {
         for (RecurringRule rule : rules.findByActiveTrueAndNextDueDateLessThanEqual(today.plusDays(LOOKAHEAD_DAYS))) {
             LocalDate due = rule.getNextDueDate();
             if (!obligations.existsByRecurringRuleIdAndDueDate(rule.getId(), due)) {
-                remind(obligations.save(new PaymentObligation(rule, due)));
+                PaymentObligation bill = obligations.save(new PaymentObligation(rule, due));
+                if (due.isAfter(today)) remind(bill);
             }
             // Advance one period so the next tick generates the following obligation.
             rule.setNextDueDate(RecurrenceCalculator.next(rule.getCadence(), rule.getIntervalDays(), due));

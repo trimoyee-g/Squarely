@@ -34,19 +34,15 @@ receiver confirms or disputes it, and only then does the balance clear.
 flowchart TD
     spa["React SPA · Vite · TS · Tailwind<br/>:5173"]
     gw["gateway-service :8080<br/>routes · CORS · rate limit"]
-    eureka["discovery-service :8761<br/>Eureka registry"]
 
-    auth["auth-service :8081<br/>JWT · BCrypt · refresh"]
-    expenses["expenses-service :8082<br/>groups · expenses · balances<br/>settlements · recurring bills"]
-    notif["notification-service :8084<br/>notifications"]
+    auth["auth-service<br/>JWT · BCrypt · refresh"]
+    expenses["expenses-service<br/>groups · expenses · balances<br/>settlements · recurring bills"]
+    notif["notification-service<br/>notifications"]
 
     redis[("Redis 7<br/>event stream · rate limits · login throttle")]
     pg[("PostgreSQL 16<br/>one instance · 3 DBs, one login each<br/>auth · expenses · notify")]
 
     spa --> gw
-    gw -- "lb://" --> eureka
-    auth & expenses & notif -. register .-> eureka
-
     gw --> auth & expenses & notif
     auth & expenses & notif --> pg
     expenses -- "username lookup" --> auth
@@ -75,7 +71,7 @@ openssl rand -base64 48   # paste into SECURITY_JWT_SECRET
 # and set each *_PASSWORD to its own value; every service has its own database login
 ```
 
-**2. Bring up the whole stack** — infra (Postgres, Redis), Eureka, gateway, and the three business services:
+**2. Bring up the whole stack** — infra (Postgres, Redis), the gateway, and the three business services:
 
 ```bash
 docker compose up --build
@@ -95,26 +91,27 @@ npm run dev            # http://localhost:5173
 **Backend dev loop.** `mvn test` runs every module's suite. To run one service against the
 compose infra, start only the infra containers and point the service at them via the
 `SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_PASSWORD` / `SPRING_DATA_REDIS_HOST` env vars (Postgres is
-`localhost:5432`, Redis `localhost:6379`).
+`localhost:5432`, Redis `localhost:6379`; both are only published on your own machine). The gateway
+and expenses find other services through `AUTH_SERVICE_URL`, `EXPENSES_SERVICE_URL` and
+`NOTIFICATION_SERVICE_URL`.
 
 ## Services
 
-| Service                  | Port (host → internal) | Owns                                                      | Responsibility                                                                                                                                                           |
+| Service                  | Host port              | Owns                                                      | Responsibility                                                                                                                                                           |
 | ------------------------ | ---------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **discovery-service**    | 8761                   | in-memory registry                                        | Eureka server. Everything registers here; the gateway resolves `lb://` through it                                                                                        |
 | **gateway-service**      | 8080                   | stateless                                                 | Single public entrypoint: path-prefix routes, CORS, Redis leaky-bucket rate limit keyed on the JWT subject (IP only for anonymous callers), fail-closed                  |
-| **auth-service**         | 8081 → 8080            | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup |
-| **expenses-service**     | 8082 → 8080            | `groups`, `group_members`, `expenses`, `expense_splits`, `ledger_entries`, `settlements`, `recurring_rules`, `payment_obligations` | Groups, membership, split calculation (equal/exact/percent/shares), append-only ledger, balances, debt simplification, settlement state machine, recurring bills and their daily job, idempotency, optimistic locking |
-| **notification-service** | 8084 → 8080            | `notifications` | Event stream consumer, in-app notifications, SSE stream                                                                                              |
+| **auth-service**         | internal               | `users`, `refresh_tokens`                                 | Signup/login, JWT issuance, rotating refresh tokens with family reuse-detection, per-account failed-login throttle, batch id → display-name lookup |
+| **expenses-service**     | internal               | `groups`, `group_members`, `expenses`, `expense_splits`, `ledger_entries`, `settlements`, `recurring_rules`, `payment_obligations` | Groups, membership, split calculation (equal/exact/percent/shares), append-only ledger, balances, debt simplification, settlement state machine, recurring bills and their daily job, idempotency, optimistic locking |
+| **notification-service** | internal               | `notifications` | Event stream consumer, in-app notifications                                                                                                          |
 
-Clients go through the gateway on `:8080`. The per-service host ports are published for
-direct debugging only — and every service validates its own JWT, so the gateway is **not** a
-trust boundary: it routes, throttles, and terminates CORS.
+Clients go through the gateway on `:8080`; the services have no host ports. Every service still
+validates its own JWT, so the gateway is **not** a trust boundary: it routes, throttles, and
+terminates CORS.
 
 ## Tech Stack
 
-**Backend** — Java 17 · Spring Boot 3.3.5 · Spring Cloud 2023.0.3 (Gateway + Eureka +
-LoadBalancer) · Spring Security with JJWT (symmetric HMAC; the secret's length picks
+**Backend** — Java 17 · Spring Boot 3.3.5 · Spring Cloud 2023.0.3 (Gateway +
+OpenFeign) · Spring Security with JJWT (symmetric HMAC; the secret's length picks
 HS256/384/512) · Spring Data JPA · Flyway (`ddl-auto: validate` — Flyway owns the schema) ·
 Redis 7 · PostgreSQL 16 · Maven multi-module · Lombok.
 
@@ -144,14 +141,13 @@ seconds, up to 5 attempts, then logged and dropped.
 
 ```
 Squarely/
-├── pom.xml                  # Maven parent — aggregates common and the 5 services
-├── docker-compose.yml       # Full stack: infra + registry + gateway + services
+├── pom.xml                  # Maven parent — aggregates common and the 4 services
+├── docker-compose.yml       # Full stack: infra + gateway + services
 ├── common/                  # Shared lib: events/ security/ web/ — not deployable
-├── discovery-service/       # :8761 — Eureka (@EnableEurekaServer)
 ├── gateway-service/         # :8080 — routes live in application.yml
-├── auth-service/            # :8081 — api/ domain/ repo/ service/ + Flyway migrations
-├── expenses-service/        # :8082 — group/ (split/ SplitCalculator), ledger/ (debt/, settlement/), recurring/
-├── notification-service/    # :8084 — events/ (stream consumer), api/ service/
+├── auth-service/            # api/ domain/ repo/ service/ + Flyway migrations
+├── expenses-service/        # group/ (split/ SplitCalculator), ledger/ (debt/, settlement/), recurring/
+├── notification-service/    # events/ (stream consumer), api/ service/
 ├── infra/                   # Dockerfile (parametrized by SERVICE), init-multi-db.sh
 └── frontend/                # React SPA — api.ts, auth.tsx, ui.tsx, pages/
 ```
@@ -250,16 +246,12 @@ Unknown emails are counted too, or "no such user" becomes a free account-enumera
 `/auth/refresh` is deliberately exempt: failing login closed is a bounded annoyance, but
 failing refresh closed would sign out every active user the moment Redis blipped.
 
-**Discovery is Eureka; routes stay explicit.** Route URIs are `lb://auth-service` and
-friends, so the load balancer picks a live instance from the registry. The gateway's
-_discovery locator_ — which would auto-expose every registered service at `/SERVICE-NAME/**`
-— stays **off**: a service must be in the route map to be publicly reachable, so registering
-never publishes anything by accident. The registry is a single standalone node; clients serve
-from their cached copy if it dies, so add a peer replica only when that stops being fine.
+**Docker DNS is the service registry.** Services call each other by container name, so there is
+no registry to run, and no window after a deploy where a healthy service isn't known yet. Each
+container has a health check, and the gateway starts only once the services behind it are ready.
+Routes are explicit: a service must be in the gateway's route map to be publicly reachable.
 
-**No RBAC. Single-instance SSE.** No admin role, no `@PreAuthorize` anywhere.
-`/notifications/stream` fans out from an in-memory emitter registry — correct for one
-instance; scaling notification-service would need Redis pub/sub behind it. Not built.
+**No RBAC.** No admin role, no `@PreAuthorize` anywhere.
 
 ## Contributing
 

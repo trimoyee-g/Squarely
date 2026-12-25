@@ -41,13 +41,9 @@ spring:
             redis-rate-limiter.replenishRate: 20    # steady req/s per user — the drain rate
             redis-rate-limiter.burstCapacity: 20    # == replenishRate: no burst above the drain
 
-      # lb:// resolves through Eureka: the target is a service *name*, and the load balancer
-      # picks a live instance from the registry. Routes stay explicit — the discovery locator
-      # that auto-exposes every registered service at /SERVICE-NAME/** is off, since that
-      # would publish internal services the moment they register.
       routes:
         - id: auth
-          uri: lb://auth-service
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
           predicates:
             - Path=/auth/**
           # The only anonymous routes, so this bucket is per-IP in practice — which a botnet
@@ -62,12 +58,12 @@ spring:
                 redis-rate-limiter.burstCapacity: 5
 
         - id: expenses
-          uri: lb://expenses-service
+          uri: ${EXPENSES_SERVICE_URL:http://localhost:8082}
           predicates:
             - Path=/groups/**,/expenses/**,/balances/**,/settlements/**,/personal-debts/**,/ledger/**,/recurring/**,/obligations/**
 
         - id: notification
-          uri: lb://notification-service
+          uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}
           predicates:
             - Path=/notifications/**
 
@@ -77,15 +73,8 @@ security:
   jwt:
     secret: ${SECURITY_JWT_SECRET}
 
-eureka:
-  client:
-    service-url:
-      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka}
-  instance:
-    prefer-ip-address: true
-
 management:
   endpoints:
     web:
       exposure:
-        include: health,gateway
+        include: health

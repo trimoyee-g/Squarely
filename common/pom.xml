@@ -12,13 +12,6 @@
     <name>common</name>
 
     <dependencies>
-        <!-- Every service that depends on common registers itself with Eureka; the client
-             is here rather than repeated in four poms. Auto-config is inert without an
-             eureka.client.service-url, and the parent's surefire config disables it in tests. -->
-        <dependency>
-            <groupId>org.springframework.cloud</groupId>
-            <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
-        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>

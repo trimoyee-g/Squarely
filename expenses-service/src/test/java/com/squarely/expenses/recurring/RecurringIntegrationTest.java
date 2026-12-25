@@ -130,7 +130,7 @@ class RecurringIntegrationTest {
         mvc.perform(as(30L, post("/recurring/run"))).andExpect(status().isNoContent());
 
         assertEquals(1, billsOf(30L).size());
-        assertEquals(List.of("UPCOMING", "DUE"), remindersFor(30L));
+        assertEquals(List.of("DUE"), remindersFor(30L));
     }
 
     private List<String> remindersFor(long debtorId) throws Exception {
@@ -141,6 +141,19 @@ class RecurringIntegrationTest {
             if (reminder.debtorId() == debtorId) statuses.add(reminder.status());
         }
         return statuses;
+    }
+
+    @Test
+    void aBillIsAnnouncedAheadAndAgainOnTheDay() throws Exception {
+        var later = rent(35L, 36L);
+        later.put("firstDueDate", today.plusDays(3).toString());
+        read(as(35L, withBody(post("/recurring"), later)));
+
+        recurring.tick(today);
+        assertEquals(List.of("UPCOMING"), remindersFor(35L));
+
+        recurring.tick(today.plusDays(3));
+        assertEquals(List.of("UPCOMING", "DUE"), remindersFor(35L));
     }
 
     @Test
