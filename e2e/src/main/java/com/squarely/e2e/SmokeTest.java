@@ -18,7 +18,7 @@ import java.util.stream.StreamSupport;
 
 /**
  * End-to-end smoke test for Squarely — the Java twin of smoke-test.py. Exercises the real
- * running services (assumes `docker compose up` is already healthy on 8081-8084):
+ * running services (assumes `docker compose up` is already healthy):
  * signup -> group -> expense -> balances/simplify -> settlement handshake
  * (create/claim/ack) with idempotency + a concurrency/invalid-transition check.
  * Exits non-zero on the first failed assertion.
@@ -27,7 +27,7 @@ import java.util.stream.StreamSupport;
  */
 public final class SmokeTest {
 
-    static final int AUTH = 8081, EXPENSES = 8082, NOTIFY = 8084;
+    static final String GATEWAY = "http://localhost:8080";
     static final String PASS = "[92mPASS[0m";
 
     static final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -55,33 +55,33 @@ public final class SmokeTest {
         System.out.println("== signup two users ==");
         String priyaEmail = "priya-" + UUID.randomUUID().toString().substring(0, 8) + "@x.com";
         String rahulEmail = "rahul-" + UUID.randomUUID().toString().substring(0, 8) + "@x.com";
-        JsonNode p = call(AUTH, "/auth/signup", "POST", null,
+        JsonNode p = call("/auth/signup", "POST", null,
                 Map.of("email", priyaEmail, "username", handle(priyaEmail),
                         "password", "password123", "displayName", "Priya"), null, 201).body;
-        JsonNode r = call(AUTH, "/auth/signup", "POST", null,
+        JsonNode r = call("/auth/signup", "POST", null,
                 Map.of("email", rahulEmail, "username", handle(rahulEmail),
                         "password", "password123", "displayName", "Rahul"), null, 201).body;
         String priyaTok = p.get("accessToken").asText(), rahulTok = r.get("accessToken").asText();
-        long priyaId = call(AUTH, "/auth/me", "GET", priyaTok, null, null, 200).body.get("id").asLong();
-        long rahulId = call(AUTH, "/auth/me", "GET", rahulTok, null, null, 200).body.get("id").asLong();
+        long priyaId = call("/auth/me", "GET", priyaTok, null, null, 200).body.get("id").asLong();
+        long rahulId = call("/auth/me", "GET", rahulTok, null, null, 200).body.get("id").asLong();
         check("signup + JWT + /me", priyaId != rahulId, "priya=" + priyaId + " rahul=" + rahulId);
 
         System.out.println("== refresh token rotation ==");
-        JsonNode refreshed = call(AUTH, "/auth/refresh", "POST", null,
+        JsonNode refreshed = call("/auth/refresh", "POST", null,
                 Map.of("refreshToken", p.get("refreshToken").asText()), null, 200).body;
         check("refresh issues a token pair", refreshed.hasNonNull("accessToken") && refreshed.hasNonNull("refreshToken"), "");
-        int st = call(AUTH, "/auth/refresh", "POST", null, Map.of("refreshToken", p.get("refreshToken").asText()), null, null).status;
+        int st = call("/auth/refresh", "POST", null, Map.of("refreshToken", p.get("refreshToken").asText()), null, null).status;
         check("old refresh token revoked after rotation (401)", st == 401, "got " + st);
         priyaTok = refreshed.get("accessToken").asText();
 
         System.out.println("== group + members ==");
-        long gid = call(EXPENSES, "/groups", "POST", priyaTok, Map.of("name", "Goa Trip"), null, 201).body.get("id").asLong();
-        call(EXPENSES, "/groups/" + gid + "/members", "POST", priyaTok, Map.of("username", handle(rahulEmail)), null, 201);
-        JsonNode members = call(EXPENSES, "/groups/" + gid + "/members", "GET", priyaTok, null, null, 200).body;
+        long gid = call("/groups", "POST", priyaTok, Map.of("name", "Goa Trip"), null, 201).body.get("id").asLong();
+        call("/groups/" + gid + "/members", "POST", priyaTok, Map.of("username", handle(rahulEmail)), null, 201);
+        JsonNode members = call("/groups/" + gid + "/members", "GET", priyaTok, null, null, 200).body;
         check("group has 2 members", members.size() == 2, "members=" + members.size());
 
         System.out.println("== add equally-split expense (Priya pays 3000, split with Rahul) ==");
-        JsonNode exp = call(EXPENSES, "/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
+        JsonNode exp = call("/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
                 "description", "Hotel", "category", "TRAVEL", "amount", 3000, "currency", "INR",
                 "paidBy", priyaId, "splitType", "EQUAL",
                 "participants", Map.of(priyaId, 0, rahulId, 0)), null, 201).body;
@@ -89,7 +89,7 @@ public final class SmokeTest {
         check("expense split equally", rahulOwes.compareTo(new java.math.BigDecimal("1500.00")) == 0, "rahul owes " + rahulOwes);
 
         System.out.println("== balances include the expense immediately ==");
-        JsonNode owed = call(EXPENSES, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
+        JsonNode owed = call("/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
         check("expense recorded in the ledger", owed.get("net").size() > 0, "net=" + owed.get("net"));
         check("Priya is owed 1500 net",
                 owed.get("net").get(String.valueOf(priyaId)).decimalValue().compareTo(new java.math.BigDecimal("1500.0")) == 0,
@@ -103,50 +103,50 @@ public final class SmokeTest {
         System.out.println("== settlement create with idempotency (Rahul pays Priya 1500) ==");
         String idem = UUID.randomUUID().toString();
         Map<String, Object> body = Map.of("groupId", gid, "fromUserId", rahulId, "toUserId", priyaId, "amount", 1500, "currency", "INR");
-        long sid1 = call(EXPENSES, "/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
-        long sid2 = call(EXPENSES, "/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
+        long sid1 = call("/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
+        long sid2 = call("/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
         check("idempotency: same settlement on retry", sid1 == sid2, "id=" + sid1);
 
         System.out.println("== settlement handshake ==");
-        JsonNode sc = call(EXPENSES, "/settlements/" + sid1 + "/claim", "POST", rahulTok, Map.of("utr", "UPI123456"), null, 200).body;
+        JsonNode sc = call("/settlements/" + sid1 + "/claim", "POST", rahulTok, Map.of("utr", "UPI123456"), null, 200).body;
         check("payer claim -> PAYMENT_CLAIMED", "PAYMENT_CLAIMED".equals(sc.get("status").asText()), "utr=" + sc.get("utr").asText());
-        st = call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", rahulTok, null, null, null).status;
+        st = call("/settlements/" + sid1 + "/acknowledge", "POST", rahulTok, null, null, null).status;
         check("payer cannot acknowledge (403)", st == 403, "got " + st);
-        JsonNode sa = call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, 200).body;
+        JsonNode sa = call("/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, 200).body;
         check("receiver acknowledge -> SETTLED", "SETTLED".equals(sa.get("status").asText()), "");
-        st = call(EXPENSES, "/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, null).status;
+        st = call("/settlements/" + sid1 + "/acknowledge", "POST", priyaTok, null, null, null).status;
         check("cannot settle an already-settled payment (409)", st == 409, "got " + st);
 
         System.out.println("== balances zero out after settlement ==");
-        JsonNode bal2 = call(EXPENSES, "/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
+        JsonNode bal2 = call("/balances/group/" + gid, "GET", priyaTok, null, null, 200).body;
         check("group fully settled (no net balances)", bal2.get("net").size() == 0, "net=" + bal2.get("net"));
 
         System.out.println("== notifications generated via the event stream ==");
         Set<String> prcv = null;
         for (int i = 0; i < 45 && prcv == null; i++) {
             Thread.sleep(1000);
-            Set<String> types = typesOf(call(NOTIFY, "/notifications", "GET", priyaTok, null, null, 200).body);
+            Set<String> types = typesOf(call("/notifications", "GET", priyaTok, null, null, 200).body);
             if (types.containsAll(Set.of("EXPENSE_ADDED", "PAYMENT_CLAIMED"))) prcv = types;
         }
         check("Priya notified of expense + claim", prcv != null, "types=" + prcv);
         Set<String> rtypes = Set.of();
         for (int i = 0; i < 45 && !rtypes.contains("PAYMENT_ACKNOWLEDGED"); i++) {
             Thread.sleep(1000);
-            rtypes = typesOf(call(NOTIFY, "/notifications", "GET", rahulTok, null, null, 200).body);
+            rtypes = typesOf(call("/notifications", "GET", rahulTok, null, null, 200).body);
         }
         check("Rahul notified of acknowledgement", rtypes.contains("PAYMENT_ACKNOWLEDGED"), "types=" + rtypes);
 
         System.out.println("== personal debt (no group) ==");
-        JsonNode pd = call(EXPENSES, "/personal-debts", "POST", rahulTok, Map.of(
+        JsonNode pd = call("/personal-debts", "POST", rahulTok, Map.of(
                 "debtorId", rahulId, "creditorId", priyaId, "amount", 1000, "currency", "INR"), null, 201).body;
         check("personal debt recorded", "PERSONAL_DEBT".equals(pd.get("type").asText()) && pd.get("groupId").isNull(), "");
 
         System.out.println("== recurring rule + tick ==");
-        JsonNode rule = call(EXPENSES, "/recurring", "POST", priyaTok, Map.of(
+        JsonNode rule = call("/recurring", "POST", priyaTok, Map.of(
                 "debtorId", rahulId, "creditorId", priyaId, "description", "Flat Rent", "category", "RENT", "amount", 20000, "currency", "INR",
                 "cadence", "MONTHLY", "firstDueDate", LocalDate.now().toString()), null, 201).body;
-        call(EXPENSES, "/recurring/run", "POST", priyaTok, null, null, 204);
-        JsonNode obs = call(EXPENSES, "/obligations", "GET", priyaTok, null, null, 200).body;
+        call("/recurring/run", "POST", priyaTok, null, null, 204);
+        JsonNode obs = call("/obligations", "GET", priyaTok, null, null, 200).body;
         boolean generated = false;
         for (JsonNode o : obs) if (o.get("recurringRuleId").asLong() == rule.get("id").asLong()) generated = true;
         check("recurring tick generated an obligation", generated, "");
@@ -156,9 +156,9 @@ public final class SmokeTest {
 
     record Resp(int status, JsonNode body) {}
 
-    static Resp call(int port, String path, String method, String token, Object bodyObj,
+    static Resp call(String path, String method, String token, Object bodyObj,
                      Map<String, String> headers, Integer expect) throws Exception {
-        var b = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        var b = HttpRequest.newBuilder(URI.create(GATEWAY + path))
                 .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json");
         HttpRequest.BodyPublisher pub = bodyObj == null
                 ? HttpRequest.BodyPublishers.noBody()
@@ -167,8 +167,12 @@ public final class SmokeTest {
         if (token != null) b.header("Authorization", "Bearer " + token);
         if (headers != null) headers.forEach(b::header);
         HttpResponse<String> res = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        for (int i = 0; i < 10 && res.statusCode() == 429; i++) {
+            Thread.sleep(1000);
+            res = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        }
         if (expect != null && res.statusCode() != expect)
-            throw new AssertionError(method + " :" + port + path + " -> " + res.statusCode() + " (expected " + expect + ")\n" + res.body());
+            throw new AssertionError(method + " " + path + " -> " + res.statusCode() + " (expected " + expect + ")\n" + res.body());
         JsonNode node = res.body() == null || res.body().isBlank() ? null : json.readTree(res.body());
         return new Resp(res.statusCode(), node);
     }

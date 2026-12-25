@@ -19,7 +19,6 @@
 
     <modules>
         <module>common</module>
-        <module>discovery-service</module>
         <module>gateway-service</module>
         <module>auth-service</module>
         <module>expenses-service</module>
@@ -75,9 +74,6 @@
                 <configuration>
                     <systemPropertyVariables>
                         <security.jwt.secret>test-only-secret-not-used-outside-the-test-jvm-256bit!!</security.jwt.secret>
-                        <!-- Tests boot the real context but there's no registry to talk to;
-                             without this the Eureka client retries and spams the log. -->
-                        <eureka.client.enabled>false</eureka.client.enabled>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

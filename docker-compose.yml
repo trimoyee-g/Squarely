@@ -5,13 +5,17 @@
 # Shared by the three business services.
 x-service-env: &svc-env
   SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET}
-  EUREKA_URI: http://discovery-service:8761/eureka
   SPRING_DATA_REDIS_HOST: redis
 
 x-service-deps: &svc-deps
   postgres: { condition: service_healthy }
   redis: { condition: service_healthy }
-  discovery-service: { condition: service_healthy }
+
+x-service-health: &svc-health
+  test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+  interval: 5s
+  timeout: 5s
+  retries: 30
 
 services:
   postgres:
@@ -23,7 +27,7 @@ services:
       EXPENSES_DB_PASSWORD: ${EXPENSES_DB_PASSWORD:?set it in .env}
       NOTIFY_DB_PASSWORD: ${NOTIFY_DB_PASSWORD:?set it in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - ./infra/init-multi-db.sh:/docker-entrypoint-initdb.d/init-multi-db.sh:ro
       - pgdata:/var/lib/postgresql/data
@@ -36,38 +40,30 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  # Eureka registry. Everything else registers here; the gateway resolves lb:// through it.
-  discovery-service:
-    build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: discovery-service } }
-    ports: ["8761:8761"]
-    # ponytail: bash TCP probe — the JRE image ships no curl/wget, and "port is accepting
-    # connections" is enough here (a client that starts a touch early just retries).
-    healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8761"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-
-  # Single public entrypoint. The service ports below stay published only so you can hit
-  # a service directly while debugging — in a real deployment only this port is exposed.
+  # Single public entrypoint: the services below are only reachable inside the Docker network.
   gateway-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: gateway-service } }
     environment:
       SPRING_DATA_REDIS_HOST: redis
-      EUREKA_URI: http://discovery-service:8761/eureka
+      AUTH_SERVICE_URL: http://auth-service:8080
+      EXPENSES_SERVICE_URL: http://expenses-service:8080
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
       # Verifies access tokens to key rate limits per user. Same secret, no new trust: the
       # gateway issues nothing, and the services still validate independently.
       SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET}
     depends_on:
       redis: { condition: service_healthy }
-      discovery-service: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+      expenses-service: { condition: service_healthy }
+      notification-service: { condition: service_healthy }
+    healthcheck: *svc-health
     ports: ["8080:8080"]
 
   auth-service:
@@ -78,12 +74,13 @@ services:
       SPRING_DATASOURCE_USERNAME: auth
       SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD}
     depends_on: *svc-deps
-    ports: ["8081:8080"]
+    healthcheck: *svc-health
 
   expenses-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: expenses-service } }
     environment:
       <<: *svc-env
+      AUTH_SERVICE_URL: http://auth-service:8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/expenses
       SPRING_DATASOURCE_USERNAME: expenses
       SPRING_DATASOURCE_PASSWORD: ${EXPENSES_DB_PASSWORD}
@@ -92,7 +89,7 @@ services:
       # because the bottleneck is CPU, not connections. More concurrent transactions on a box
       # that can't run them in parallel just adds contention. See infra/load/settlement-load.js.
     depends_on: *svc-deps
-    ports: ["8082:8080"]
+    healthcheck: *svc-health
 
   notification-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: notification-service } }
@@ -102,7 +99,7 @@ services:
       SPRING_DATASOURCE_USERNAME: notify
       SPRING_DATASOURCE_PASSWORD: ${NOTIFY_DB_PASSWORD}
     depends_on: *svc-deps
-    ports: ["8084:8080"]
+    healthcheck: *svc-health
 
 volumes:
   pgdata:

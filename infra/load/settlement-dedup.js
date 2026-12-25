@@ -1,6 +1,7 @@
 // k6 dedup test: duplicate-transaction rate under CONCURRENT IDENTICAL requests.
 //
-// Run:  k6 run infra/load/settlement-dedup.js        (stack must be up: docker compose up -d)
+// Run:  docker run --rm -i --network squarely_default grafana/k6 run - < infra/load/settlement-dedup.js
+//       (stack must be up: docker compose up -d. The services have no host ports, so k6 joins their network.)
 //
 // settlement-load.js measures latency and deliberately uses a UNIQUE Idempotency-Key per
 // iteration, so it never exercises dedup at all. This one is the opposite: DUPES requests
@@ -25,8 +26,8 @@ import { check, fail } from 'k6';
 import { Counter } from 'k6/metrics';
 import exec from 'k6/execution';
 
-const EXPENSES = __ENV.EXPENSES || 'http://localhost:8082';
-const AUTH_DIRECT = __ENV.AUTH_DIRECT || 'http://localhost:8081'; // setup only, dodges the 5 req/s signup bucket
+const EXPENSES = __ENV.EXPENSES || 'http://expenses-service:8080';
+const AUTH_DIRECT = __ENV.AUTH_DIRECT || 'http://auth-service:8080'; // setup only, dodges the 5 req/s signup bucket
 const PAIRS = parseInt(__ENV.PAIRS || '40');    // distinct payers => distinct keys spread across users
 const KEYS = parseInt(__ENV.KEYS || '250');     // distinct Idempotency-Keys => distinct settlements expected
 const DUPES = parseInt(__ENV.DUPES || '8');     // concurrent identical requests per key
