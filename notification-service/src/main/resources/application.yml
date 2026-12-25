@@ -6,7 +6,7 @@ spring:
     name: notification-service
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/notify}
-    username: ${SPRING_DATASOURCE_USERNAME:squarely}
+    username: ${SPRING_DATASOURCE_USERNAME:notify}
     password: ${SPRING_DATASOURCE_PASSWORD}
   jpa:
     hibernate:
@@ -19,7 +19,7 @@ spring:
     consumer:
       group-id: notification-service
       auto-offset-reset: earliest
-      # See ledger-service: without ErrorHandlingDeserializer a malformed payload wedges the
+      # See expenses-service: without ErrorHandlingDeserializer a malformed payload wedges the
       # partition, because the failure happens before the error handler gets a say.
       key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer

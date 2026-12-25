@@ -12,7 +12,7 @@
 // compares the rows that exist against the keys we sent. rows - keys == duplicates. The run
 // asserts that difference is 0 and prints the rate, which is the number worth quoting.
 //
-// This one goes STRAIGHT to ledger-service, not through the gateway -- deliberately. The gateway
+// This one goes STRAIGHT to expenses-service, not through the gateway -- deliberately. The gateway
 // sets burstCapacity == replenishRate (a leaky bucket, no burst credit), and DUPES simultaneous
 // requests from one payer IS a burst, so routing through it just 429s the very concurrency we are
 // trying to create. Dedup is a property of SettlementService + the uq_settlement_idem constraint;
@@ -25,7 +25,7 @@ import { check, fail } from 'k6';
 import { Counter } from 'k6/metrics';
 import exec from 'k6/execution';
 
-const LEDGER = __ENV.LEDGER || 'http://localhost:8083';
+const EXPENSES = __ENV.EXPENSES || 'http://localhost:8082';
 const AUTH_DIRECT = __ENV.AUTH_DIRECT || 'http://localhost:8081'; // setup only, dodges the 5 req/s signup bucket
 const PAIRS = parseInt(__ENV.PAIRS || '40');    // distinct payers => distinct keys spread across users
 const KEYS = parseInt(__ENV.KEYS || '250');     // distinct Idempotency-Keys => distinct settlements expected
@@ -103,7 +103,7 @@ export default function (data) {
   // Identical body + identical key, DUPES times over. Nothing here varies per attempt --
   // that is what makes these the "same request" rather than DUPES different ones.
   const res = post(
-    `${LEDGER}/settlements`,
+    `${EXPENSES}/settlements`,
     { groupId: null, fromUserId: payer.id, toUserId: receiver.id, amount: 12.34, currency: 'INR' },
     payer.token,
     { 'Idempotency-Key': `dedup-${data.stamp}-${keyIndex}` }
@@ -122,7 +122,7 @@ export function teardown(data) {
 
   for (let i = 0; i < PAIRS; i++) {
     const { payer } = data.pairs[i];
-    const res = http.get(`${LEDGER}/settlements`, {
+    const res = http.get(`${EXPENSES}/settlements`, {
       headers: { Authorization: `Bearer ${payer.token}` },
     });
     if (res.status !== 200) fail(`teardown GET /settlements failed (${res.status}): ${res.body}`);

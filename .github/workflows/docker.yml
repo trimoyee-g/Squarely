@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [discovery-service, gateway-service, auth-service, group-service, ledger-service, notification-service]
+        service: [discovery-service, gateway-service, auth-service, expenses-service, notification-service]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3

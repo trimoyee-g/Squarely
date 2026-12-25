@@ -13,11 +13,11 @@ import java.util.Map;
 public final class Events {
     private Events() {}
 
-    /** Published by auth-service when a user's username changes. Group-service updates its
+    /** Published by auth-service when a user's username changes. Expenses-service updates its
      *  denormalized copy on group_members. */
     public record UserRenamed(long userId, String username) {}
 
-    /** Published by group-service when an expense is created. Ledger + notify consume it. */
+    /** Published by expenses-service when an expense is created. Notify consumes it. */
     public record ExpenseAdded(
             long expenseId,
             long groupId,
@@ -29,7 +29,7 @@ public final class Events {
             Map<Long, BigDecimal> splits,   // userId -> owed amount (sums to amount)
             Instant createdAt) {}
 
-    /** Published by ledger-service when a payer claims "I've paid". Notify consumes it. */
+    /** Published by expenses-service when a payer claims "I've paid". Notify consumes it. */
     public record PaymentClaimed(
             long settlementId,
             String idempotencyKey,

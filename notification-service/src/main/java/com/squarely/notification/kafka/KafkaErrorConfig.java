@@ -16,7 +16,7 @@ import org.springframework.util.backoff.ExponentialBackOff;
 import java.util.Map;
 
 /**
- * Retry-then-dead-letter for the consumers. Same shape as ledger-service's: a record this service
+ * Retry-then-dead-letter for the consumers. Same shape as expenses-service's: a record this service
  * cannot process goes to {@code <topic>.DLT} instead of being retried, logged, and dropped.
  *
  * <p>A missed notification is cheaper than a missed ledger entry, but the failure mode that makes
@@ -37,7 +37,7 @@ public class KafkaErrorConfig {
                 properties.buildProducerProperties(null), serializer, serializer);
         var recoverer = new DeadLetterPublishingRecoverer(new KafkaTemplate<>(producerFactory));
 
-        // Exponential backoff, same as ledger-service: 1s, 2s, 4s... capped at 30s, giving up
+        // Exponential backoff, same as expenses-service: 1s, 2s, 4s... capped at 30s, giving up
         // after ~90s. A transient blip retries to success; a poison message still lands on the DLT.
         var backOff = new ExponentialBackOff(1_000L, 2.0);
         backOff.setMaxInterval(30_000L);

@@ -2,7 +2,7 @@
 //
 // Run:  k6 run infra/load/settlement-load.js        (stack must be up: docker compose up -d)
 //
-// Measured path is the real one: gateway -> Eureka LB -> ledger-service -> Postgres, with JWT
+// Measured path is the real one: gateway -> Eureka LB -> expenses-service -> Postgres, with JWT
 // auth and the Redis rate limiter in front. Kafka publish happens after commit, so the
 // PaymentClaimed/PaymentAcknowledged sends are included in the write latency too.
 //

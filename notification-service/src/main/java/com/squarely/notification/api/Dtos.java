@@ -57,6 +57,6 @@ public final class Dtos {
     }
 
     /** Body for POST /obligations/{id}/settle — settlementId is set once the frontend
-     *  has created the actual ledger-service Settlement for this obligation. */
+     *  has created the actual expenses-service Settlement for this obligation. */
     public record SettleObligationRequest(Long settlementId) {}
 }

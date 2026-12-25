@@ -61,15 +61,10 @@ spring:
                 redis-rate-limiter.replenishRate: 5
                 redis-rate-limiter.burstCapacity: 5
 
-        - id: group
-          uri: lb://group-service
+        - id: expenses
+          uri: lb://expenses-service
           predicates:
-            - Path=/groups/**,/expenses/**
-
-        - id: ledger
-          uri: lb://ledger-service
-          predicates:
-            - Path=/balances/**,/settlements/**,/personal-debts/**,/ledger/**
+            - Path=/groups/**,/expenses/**,/balances/**,/settlements/**,/personal-debts/**,/ledger/**
 
         - id: notification
           uri: lb://notification-service

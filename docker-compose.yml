@@ -1,14 +1,12 @@
 # Squarely — infra + services. `docker compose up` brings up the whole stack.
-# ponytail: single Postgres with 4 DBs (one per service, no shared tables) and a
+# ponytail: single Postgres with 3 DBs (one per service, each with its own login) and a
 # single-broker KRaft Kafka. Split into separate DB instances / a Kafka cluster
 # only when independent scaling or HA actually becomes a requirement.
 
-# Shared by the four business services. Anchors live up here rather than on auth-service, so
-# auth can add Redis (LoginThrottle) without the other three inheriting a dependency they
+# Shared by the three business services. Anchors live up here rather than on auth-service, so
+# auth can add Redis (LoginThrottle) without the other two inheriting a dependency they
 # don't have.
 x-service-env: &svc-env
-  SPRING_DATASOURCE_USERNAME: squarely
-  SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD}
   SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   SECURITY_JWT_SECRET: ${SECURITY_JWT_SECRET}
   EUREKA_URI: http://discovery-service:8761/eureka
@@ -23,8 +21,10 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: squarely
-      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD}
-      POSTGRES_MULTIPLE_DATABASES: auth,groups,ledger,notify
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?set it in .env}
+      EXPENSES_DB_PASSWORD: ${EXPENSES_DB_PASSWORD:?set it in .env}
+      NOTIFY_DB_PASSWORD: ${NOTIFY_DB_PASSWORD:?set it in .env}
     ports:
       - "5432:5432"
     volumes:
@@ -94,13 +94,15 @@ services:
       discovery-service: { condition: service_healthy }
     ports: ["8080:8080"]
 
-  # The only business service on Redis: LoginThrottle's failed-login counters. group, ledger
+  # The only business service on Redis: LoginThrottle's failed-login counters. expenses
   # and notification keep idempotency and locking in Postgres and never touch it.
   auth-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: auth-service } }
     environment:
       <<: *svc-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth
+      SPRING_DATASOURCE_USERNAME: auth
+      SPRING_DATASOURCE_PASSWORD: ${AUTH_DB_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
     depends_on:
       <<: *svc-deps
@@ -109,31 +111,27 @@ services:
       redis: { condition: service_healthy }
     ports: ["8081:8080"]
 
-  group-service:
-    build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: group-service } }
+  expenses-service:
+    build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: expenses-service } }
     environment:
       <<: *svc-env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/groups
-    depends_on: *svc-deps
-    ports: ["8082:8080"]
-
-  ledger-service:
-    build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: ledger-service } }
-    environment:
-      <<: *svc-env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ledger
-      # Hikari's default pool (10) is deliberate — do not raise it. Measured: bumping ledger to
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/expenses
+      SPRING_DATASOURCE_USERNAME: expenses
+      SPRING_DATASOURCE_PASSWORD: ${EXPENSES_DB_PASSWORD}
+      # Hikari's default pool (10) is deliberate — do not raise it. Measured: bumping it to
       # 30 made things far worse under load (p99 196ms -> 23s, 3.5% errors at 200 lifecycles/s),
       # because the bottleneck is CPU, not connections. More concurrent transactions on a box
       # that can't run them in parallel just adds contention. See infra/load/settlement-load.js.
     depends_on: *svc-deps
-    ports: ["8083:8080"]
+    ports: ["8082:8080"]
 
   notification-service:
     build: { context: ., dockerfile: infra/Dockerfile, args: { SERVICE: notification-service } }
     environment:
       <<: *svc-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notify
+      SPRING_DATASOURCE_USERNAME: notify
+      SPRING_DATASOURCE_PASSWORD: ${NOTIFY_DB_PASSWORD}
     depends_on: *svc-deps
     ports: ["8084:8080"]
 
