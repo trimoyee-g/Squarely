@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, tokens } from "./api";
+import { api, ApiError, tokens } from "./api";
 import type { User } from "./types";
 
 interface AuthCtx {
@@ -20,10 +20,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // On boot, if we have a token, resolve the current user.
   useEffect(() => {
     if (!tokens.access) { setLoading(false); return; }
-    api<User>("GET", "/auth/me")
-      .then(setUser)
-      .catch(() => tokens.clear())
-      .finally(() => setLoading(false));
+    const load = () => {
+      api<User>("GET", "/auth/me").then(setUser).then(() => setLoading(false), (e) => {
+        const rejected = e instanceof ApiError && e.status < 500 && e.status !== 429;
+        if (!rejected) { setTimeout(load, 2000); return; }
+        tokens.clear();
+        setLoading(false);
+      });
+    };
+    load();
   }, []);
 
   async function authenticate(path: string, body: unknown) {
