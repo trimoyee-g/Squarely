@@ -32,6 +32,10 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    /** Equals createdAt until the first change, e.g. a username rename. */
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt = createdAt;
+
     public User(String email, String username, String passwordHash, String displayName) {
         this.email = email;
         this.username = username;
@@ -41,5 +45,11 @@ public class User {
 
     public void rename(String username) {
         this.username = username;
+    }
+
+    /** Runs only when Hibernate issues an UPDATE, so a no-op rename leaves updatedAt alone. */
+    @PreUpdate
+    void touch() {
+        updatedAt = Instant.now();
     }
 }

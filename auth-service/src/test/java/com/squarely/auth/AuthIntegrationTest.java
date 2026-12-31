@@ -253,4 +253,29 @@ class AuthIntegrationTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void renameBumpsUpdatedAtButANoOpRenameDoesNot() throws Exception {
+        User user = users.save(new User("renamer@example.com", "renamer", "$2a$hash", "Renamer"));
+        String token = jwt.generateAccessToken(user.getId(), user.getEmail());
+
+        User created = users.findById(user.getId()).orElseThrow();
+        assertEquals(created.getCreatedAt(), created.getUpdatedAt());
+
+        rename(token, "renamer");  // same handle
+        assertEquals(created.getUpdatedAt(), users.findById(user.getId()).orElseThrow().getUpdatedAt());
+
+        rename(token, "renamed");
+        User renamed = users.findById(user.getId()).orElseThrow();
+        assertEquals("renamed", renamed.getUsername());
+        assertTrue(renamed.getUpdatedAt().isAfter(created.getUpdatedAt()));
+        assertEquals(created.getCreatedAt(), renamed.getCreatedAt());
+    }
+
+    private void rename(String token, String username) throws Exception {
+        mvc.perform(patch("/auth/me/username").contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("username", username)))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
 }
