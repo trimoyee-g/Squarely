@@ -5,11 +5,13 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 
-/** The event contract between services: one Redis stream, each entry a type and a JSON payload. */
+/** The event contract between services: one Redis stream, each entry an ID, a type and a JSON payload. */
 public final class Events {
     private Events() {}
 
     public static final String STREAM = "events";
+    /** Stays the same when an event is sent twice, unlike the stream entry's own ID. */
+    public static final String ID = "id";
     public static final String TYPE = "type";
     public static final String PAYLOAD = "payload";
 

@@ -4,6 +4,7 @@ import tools.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Events;
 import com.squarely.common.security.JwtService;
 import com.squarely.expenses.events.EventPublisher;
+import com.squarely.expenses.events.OutboxRelay;
 import com.squarely.expenses.group.client.UserDirectory;
 import com.squarely.expenses.ledger.service.LedgerService;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -30,9 +32,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -44,6 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * path actually publishes to the Redis stream.
  */
 @SpringBootTest
+@TestPropertySource(properties = "outbox.poll-delay=PT1H")   // tests run the relay themselves
 @AutoConfigureMockMvc
 @Testcontainers
 class GroupIntegrationTest {
@@ -63,11 +69,18 @@ class GroupIntegrationTest {
 
     @Autowired StringRedisTemplate redis;
     @Autowired EventPublisher events;
+    @Autowired OutboxRelay relay;
     @Autowired TransactionTemplate transaction;
 
     // No auth-service in this slice: fake the directory with the convention username "u{id}".
     @MockitoBean UserDirectory users;
     @MockitoSpyBean LedgerService ledger;
+
+    @BeforeEach
+    void startWithNoEvents() {
+        relay.sendPending();
+        redis.delete(Events.STREAM);
+    }
 
     @BeforeEach
     void stubDirectory() {
@@ -118,7 +131,6 @@ class GroupIntegrationTest {
 
     @Test
     void addExpensePersistsSplitsAndPublishesEvent() throws Exception {
-        redis.delete(Events.STREAM);
         long groupId = createGroupAs(1L, "Dinner");
         mvc.perform(as(1L, post("/groups/" + groupId + "/members")).contentType(MediaType.APPLICATION_JSON)
                         .content(body(Map.of("username", "u2", "role", "MEMBER"))))
@@ -135,6 +147,7 @@ class GroupIntegrationTest {
                 .andExpect(jsonPath("$.splits.1").value(5.00))
                 .andExpect(jsonPath("$.splits.2").value(5.00));
 
+        relay.sendPending();
         var published = streamed();
         assertEquals(1, published.size());
         assertEquals(Events.EXPENSE_ADDED, published.get(0).get(Events.TYPE));
@@ -150,19 +163,62 @@ class GroupIntegrationTest {
 
     @Test
     void eventIsPublishedOnlyOnceTheTransactionCommits() {
-        redis.delete(Events.STREAM);
-
         transaction.executeWithoutResult(tx -> {
             events.publishAfterCommit("rolled.back", Map.of());
             tx.setRollbackOnly();
         });
+        relay.sendPending();
         assertEquals(List.of(), streamed());
 
         transaction.executeWithoutResult(tx -> {
             events.publishAfterCommit("committed", Map.of());
+            CompletableFuture.runAsync(relay::sendPending).join();
             assertEquals(List.of(), streamed());
         });
-        assertEquals("committed", streamed().get(0).get(Events.TYPE));
+        relay.sendPending();
+        relay.sendPending();
+        assertEquals(List.of("committed"), streamed().stream().map(e -> e.get(Events.TYPE)).toList());
+    }
+
+    @Test
+    void eventSentAgainAfterACrashKeepsItsId() {
+        transaction.executeWithoutResult(tx -> events.publishAfterCommit("crashed", Map.of()));
+
+        // Redis has the event, but the delete never commits: the same state a crash leaves behind.
+        transaction.executeWithoutResult(tx -> {
+            relay.sendPending();
+            tx.setRollbackOnly();
+        });
+        relay.sendPending();
+
+        var published = streamed();
+        assertEquals(2, published.size());
+        assertNotNull(published.get(0).get(Events.ID));
+        assertEquals(published.get(0), published.get(1));
+    }
+
+    @Test
+    void twoRelaysDoNotSendTheSameEvent() {
+        transaction.executeWithoutResult(tx -> events.publishAfterCommit("shared", Map.of()));
+
+        transaction.executeWithoutResult(tx -> {
+            relay.sendPending();
+            CompletableFuture.runAsync(relay::sendPending).join();
+        });
+
+        assertEquals(1, streamed().size());
+    }
+
+    @Test
+    void aBacklogLargerThanOneBatchIsSentInOrder() {
+        transaction.executeWithoutResult(tx -> {
+            for (int i = 0; i < 250; i++) events.publishAfterCommit("event-" + i, Map.of());
+        });
+
+        relay.sendPending();
+
+        assertEquals(IntStream.range(0, 250).mapToObj(i -> "event-" + i).toList(),
+                streamed().stream().map(e -> e.get(Events.TYPE)).toList());
     }
 
     @Test

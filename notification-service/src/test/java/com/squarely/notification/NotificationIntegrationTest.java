@@ -126,6 +126,19 @@ class NotificationIntegrationTest {
     }
 
     @Test
+    void eventSentTwiceToTheStreamNotifiesOnce() throws Exception {
+        var entry = Map.of(Events.ID, "event-65", Events.TYPE, Events.EXPENSE_ADDED,
+                Events.PAYLOAD, json.writeValueAsString(expense(1L, 65L)));
+        redis.opsForStream().add(Events.STREAM, entry);
+        redis.opsForStream().add(Events.STREAM, entry);
+        publish(expense(2L, 66L));
+
+        awaitNotifications(66L, 1);   // the last entry is handled, so both copies were too
+        awaitNotifications(65L, 1);
+        verify(handler, times(2)).handle(eq("event-65"), anyString(), anyString());
+    }
+
+    @Test
     void failedEventIsRetriedUntilItSucceeds() throws Exception {
         String payload = json.writeValueAsString(expense(1L, 62L));
         doThrow(new IllegalStateException("database is down")).doCallRealMethod()

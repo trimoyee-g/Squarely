@@ -55,8 +55,8 @@ flowchart TD
 
 One shared module, not deployable: `common` (JWT issue/validate, resource-server security
 config, event contracts, global exception handler). Redis holds the event stream, the gateway's
-rate limiter buckets and auth-service's failed-login throttle. Nothing that must survive lives
-there: money and membership are only ever in Postgres.
+rate limiter buckets and auth-service's failed-login throttle. Money and membership are only
+ever in Postgres.
 
 ## Getting Started
 
@@ -146,7 +146,7 @@ Squarely/
 ├── common/                  # Shared lib: events/ security/ web/ — not deployable
 ├── gateway-service/         # :8080 — routes live in application.yml
 ├── auth-service/            # api/ domain/ repo/ service/ + Flyway migrations
-├── expenses-service/        # group/ (split/ SplitCalculator), ledger/ (debt/, settlement/), recurring/
+├── expenses-service/        # group/ (split/ SplitCalculator), ledger/ (debt/, settlement/), recurring/, events/ (outbox)
 ├── notification-service/    # events/ (stream consumer), api/ service/
 ├── infra/                   # Dockerfile (parametrized by SERVICE), init-multi-db.sh
 └── frontend/                # React SPA — api.ts, auth.tsx, ui.tsx, pages/
@@ -208,15 +208,21 @@ claim → acknowledge handshake: one settlement lifecycle, not two.
 if another copy holds it. Reruns are harmless: a bill is unique per rule and due date, and a
 reminder is only sent when a bill changes status.
 
-**Notifications are allowed to get lost; money isn't.** Events are published after the commit,
-so a rollback never sends one. If Redis is down or the service crashes in that gap, the
-notification is lost and logged, but the expense or settlement still stands. That is a
-deliberate trade: a transactional outbox would close the gap, at the cost of a table, a poller
-and slower delivery, for messages whose content is always visible in the app anyway.
+**An event is saved with the change it describes.** Expenses writes events to an `outbox` table in
+the same transaction as the expense or settlement, so a rollback never sends one and a crash never
+loses one. `OutboxRelay` polls every second, adds them to the Redis stream and deletes each row
+once Redis accepts it. If Redis is down, they wait. Copies of the service can relay side by side,
+because `FOR UPDATE SKIP LOCKED` keeps them off each other's rows.
 
-**Redelivery can't notify twice.** An event is handled in one transaction, and
-`(event_id, user_id)` is UNIQUE on `notifications`, where the event ID is the stream entry's ID.
-A retry of something already handled is a no-op.
+**The guarantee ends at Redis.** The outbox covers everything up to the stream, not the stream
+itself. An event can still be lost if Redis loses its data before notification-service reads it,
+if more than about 10,000 newer events arrive first (the stream is capped), or after five failed
+attempts to handle it. That's acceptable for notifications, not for money, which never goes
+through the stream.
+
+**Sending twice can't notify twice.** A crash after Redis accepts an event but before its row is
+deleted sends it again. The event ID is created with the outbox row and travels with the event, and
+`(event_id, user_id)` is UNIQUE on `notifications`, so handling a repeat is a no-op.
 
 **Gateway routes, it doesn't authenticate.** One public port, explicit path-prefix routes,
 CORS, and a Redis leaky bucket (20 req/s, 5 on `/auth`; over the limit is a 429, never a

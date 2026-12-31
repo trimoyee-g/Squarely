@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.squarely.common.events.Events;
 import com.squarely.common.security.JwtService;
+import com.squarely.expenses.events.OutboxRelay;
 import com.squarely.expenses.recurring.service.RecurringService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,7 @@ import org.springframework.data.domain.Range;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,6 +39,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
+@TestPropertySource(properties = "outbox.poll-delay=PT1H")   // tests run the relay themselves
 @AutoConfigureMockMvc
 @Testcontainers
 class RecurringIntegrationTest {
@@ -54,6 +57,7 @@ class RecurringIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired JwtService jwt;
     @Autowired RecurringService recurring;
+    @Autowired OutboxRelay relay;
     @Autowired StringRedisTemplate redis;
     @Autowired JdbcTemplate db;
     @Autowired TransactionTemplate transaction;
@@ -134,6 +138,7 @@ class RecurringIntegrationTest {
     }
 
     private List<String> remindersFor(long debtorId) throws Exception {
+        relay.sendPending();
         List<String> statuses = new ArrayList<>();
         for (var entry : redis.<String, String>opsForStream().range(Events.STREAM, Range.unbounded())) {
             if (!Events.BILL_REMINDER.equals(entry.getValue().get(Events.TYPE))) continue;

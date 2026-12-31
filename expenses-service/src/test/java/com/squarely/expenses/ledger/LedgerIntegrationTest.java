@@ -2,6 +2,7 @@ package com.squarely.expenses.ledger;
 
 import tools.jackson.databind.ObjectMapper;
 import com.squarely.common.security.JwtService;
+import com.squarely.expenses.events.OutboxRelay;
 import com.squarely.expenses.group.domain.ExpenseGroup;
 import com.squarely.expenses.group.domain.GroupMember;
 import com.squarely.expenses.group.repo.Repos.GroupRepository;
@@ -16,6 +17,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -35,10 +37,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Integration slice for ledger + settlements against real Postgres. The point of this
  * layer: prove the DB-enforced idempotency the mocked unit tests can only assume —
  * uq_settlement_idem (replayed key returns the same settlement). Redis is
- * unreachable throughout, so every settlement here also proves a lost event never fails a payment.
+ * unreachable throughout, so every settlement here also proves that never fails a payment.
  */
 @SpringBootTest
-@TestPropertySource(properties = "spring.data.redis.port=1")
+@TestPropertySource(properties = {"spring.data.redis.port=1", "outbox.poll-delay=PT1H"})
 @AutoConfigureMockMvc
 @Testcontainers
 class LedgerIntegrationTest {
@@ -54,6 +56,8 @@ class LedgerIntegrationTest {
     @Autowired MemberRepository members;
     @Autowired LedgerRepository ledger;
     @Autowired SettlementRepository settlements;
+    @Autowired OutboxRelay relay;
+    @Autowired JdbcTemplate db;
 
     private MockHttpServletRequestBuilder as(long userId, MockHttpServletRequestBuilder b) {
         return b.header("Authorization", "Bearer " + jwt.generateAccessToken(userId, "u" + userId + "@x.com"));
@@ -69,6 +73,21 @@ class LedgerIntegrationTest {
 
     private Map<String, Object> settlement(long groupId, long from, long to) {
         return Map.of("groupId", groupId, "fromUserId", from, "toUserId", to, "amount", "30.00", "currency", "inr");
+    }
+
+    @Test
+    void eventsWaitInTheOutboxWhileRedisIsDown() throws Exception {
+        long groupId = groupOf(80L, 81L);
+        String created = mvc.perform(as(80L, post("/settlements")).contentType(MediaType.APPLICATION_JSON)
+                        .content(body(settlement(groupId, 80L, 81L))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        long id = json.readTree(created).get("id").asLong();
+        mvc.perform(as(80L, post("/settlements/" + id + "/claim"))).andExpect(status().isOk());
+
+        relay.sendPending();
+
+        assertEquals(1, db.queryForObject("select count(*) from outbox where type = 'payment.claimed' "
+                + "and (payload::jsonb ->> 'settlementId')::bigint = ?", Integer.class, id));
     }
 
     @Test

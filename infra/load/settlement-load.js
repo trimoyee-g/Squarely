@@ -4,8 +4,8 @@
 //       (stack must be up: docker compose up -d. The services have no host ports, so k6 joins their network.)
 //
 // Measured path is the real one: gateway -> expenses-service -> Postgres, with JWT
-// auth and the Redis rate limiter in front. The Redis stream publish happens after commit, so the
-// PaymentClaimed/PaymentAcknowledged sends are included in the write latency too.
+// auth and the Redis rate limiter in front. Events are written to the outbox in the
+// same transaction, so that insert is included in the write latency; sending them to Redis is not.
 //
 // Rate limiting shapes the test: the gateway allows 20 req/s PER USER. One iteration costs the
 // payer 2 requests (create + claim) and the receiver 1 (acknowledge), so a single pair tops out

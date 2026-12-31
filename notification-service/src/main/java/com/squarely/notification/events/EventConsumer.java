@@ -90,8 +90,10 @@ public class EventConsumer {
 
     private void process(MapRecord<String, String, String> event) {
         var fields = event.getValue();
+        // Entries sent before events had their own ID fall back to the stream entry's.
+        String eventId = fields.getOrDefault(Events.ID, event.getId().getValue());
         try {
-            handler.handle(event.getId().getValue(), fields.get(Events.TYPE), fields.get(Events.PAYLOAD));
+            handler.handle(eventId, fields.get(Events.TYPE), fields.get(Events.PAYLOAD));
         } catch (Exception e) {
             log.warn("Event {} failed, will retry", event.getId(), e);
             return;
