@@ -76,7 +76,11 @@ class UserDirectoryTest {
         byte[] json = (query.endsWith("=priya") ? "[{\"id\":7,\"username\":\"priya\"}]" : "[]")
                 .getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "application/json");
-        exchange.sendResponseHeaders(query.endsWith("=broken") ? 500 : 200, json.length);
+        int status = query.endsWith("=broken") ? 500
+                : query.endsWith("=expired") ? 401
+                : query.endsWith("=forbidden") ? 403
+                : 200;
+        exchange.sendResponseHeaders(status, json.length);
         exchange.getResponseBody().write(json);
         exchange.close();
     }
@@ -99,6 +103,16 @@ class UserDirectoryTest {
     @Test
     void brokenAuthServiceIsReportedAsUnavailable() {
         assertEquals(503, statusOf("broken"));
+    }
+
+    @Test
+    void rejectedTokenIsReportedAsUnauthorized() {
+        assertEquals(401, statusOf("expired"));
+    }
+
+    @Test
+    void forbiddenLookupIsReportedAsForbidden() {
+        assertEquals(403, statusOf("forbidden"));
     }
 
     @Test
