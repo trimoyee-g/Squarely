@@ -164,6 +164,16 @@ class NotificationIntegrationTest {
     }
 
     @Test
+    void handledEventsAreRemovedFromTheStream() throws Exception {
+        for (int i = 0; i < 5; i++) publish(expense(i, 67L));
+
+        awaitNotifications(67L, 5);
+        // The last one read stays as the marker for the next cleanup.
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertEquals(1, redis.opsForStream().size(Events.STREAM)));
+    }
+
+    @Test
     void consumerRecoversWhenRedisLosesTheStream() throws Exception {
         publish(expense(1L, 64L));
         awaitNotifications(64L, 1);

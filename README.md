@@ -133,7 +133,8 @@ One Redis stream, `events`. Each entry is a type and a JSON payload; the contrac
 | `payment.disputed`     | expenses | notification | Receiver rejects the claim → payer notified                      |
 | `bill.reminder`        | expenses | notification | Recurring bill upcoming, due or overdue → both people reminded   |
 
-Expenses publishes after its transaction commits and caps the stream at about 10,000 entries.
+Expenses publishes after its transaction commits. Once the stream holds about 10,000 entries, new
+events wait in the outbox until notification catches up and removes the ones it has handled.
 Notification polls every second through a consumer group. A failed event is retried after 30
 seconds, up to 5 attempts, then logged and dropped.
 
@@ -211,13 +212,17 @@ reminder is only sent when a bill changes status.
 **An event is saved with the change it describes.** Expenses writes events to an `outbox` table in
 the same transaction as the expense or settlement, so a rollback never sends one and a crash never
 loses one. `OutboxRelay` polls every second, adds them to the Redis stream and deletes each row
-once Redis accepts it. If Redis is down, they wait. Copies of the service can relay side by side,
+once Redis accepts it. If Redis is down or the stream is full, they wait. Copies of the service can relay side by side,
 because `FOR UPDATE SKIP LOCKED` keeps them off each other's rows.
+
+**Trouble in auth-service stays there.** Adding a member is the one call expenses makes to another
+service. It times out after 2 seconds, at most 20 can wait at once, and after repeated failures a
+circuit breaker stops calling for 10 seconds. Callers get a 503 straight away, and everything else
+in expenses keeps working.
 
 **The guarantee ends at Redis.** The outbox covers everything up to the stream, not the stream
 itself. An event can still be lost if Redis loses its data before notification-service reads it,
-if more than about 10,000 newer events arrive first (the stream is capped), or after five failed
-attempts to handle it. That's acceptable for notifications, not for money, which never goes
+or after five failed attempts to handle it. That's acceptable for notifications, not for money, which never goes
 through the stream.
 
 **Sending twice can't notify twice.** A crash after Redis accepts an event but before its row is

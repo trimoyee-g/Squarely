@@ -49,7 +49,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * path actually publishes to the Redis stream.
  */
 @SpringBootTest
-@TestPropertySource(properties = "outbox.poll-delay=PT1H")   // tests run the relay themselves
+@TestPropertySource(properties = {"outbox.poll-delay=PT1H",   // tests run the relay themselves
+        "outbox.max-stream-length=300"})
 @AutoConfigureMockMvc
 @Testcontainers
 class GroupIntegrationTest {
@@ -218,6 +219,23 @@ class GroupIntegrationTest {
         relay.sendPending();
 
         assertEquals(IntStream.range(0, 250).mapToObj(i -> "event-" + i).toList(),
+                streamed().stream().map(e -> e.get(Events.TYPE)).toList());
+    }
+
+    @Test
+    void eventsWaitInTheOutboxWhileTheStreamIsFull() {
+        transaction.executeWithoutResult(tx -> {
+            for (int i = 0; i < 450; i++) events.publishAfterCommit("event-" + i, Map.of());
+        });
+
+        relay.sendPending();
+        relay.sendPending();
+        assertEquals(IntStream.range(0, 300).mapToObj(i -> "event-" + i).toList(),
+                streamed().stream().map(e -> e.get(Events.TYPE)).toList());
+
+        redis.delete(Events.STREAM);   // the consumer catches up
+        relay.sendPending();
+        assertEquals(IntStream.range(300, 450).mapToObj(i -> "event-" + i).toList(),
                 streamed().stream().map(e -> e.get(Events.TYPE)).toList());
     }
 

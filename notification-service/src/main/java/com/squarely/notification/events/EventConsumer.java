@@ -7,10 +7,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.RedisSystemException;
+import org.springframework.data.redis.connection.RedisStreamCommands.TrimOptions;
+import org.springframework.data.redis.connection.RedisStreamCommands.XTrimOptions;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.PendingMessage;
+import org.springframework.data.redis.connection.stream.PendingMessages;
 import org.springframework.data.redis.connection.stream.ReadOffset;
+import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.StreamOperations;
@@ -51,6 +55,7 @@ public class EventConsumer {
             }
             retryFailed();
             readNew();
+            removeHandled();
         } catch (RuntimeException e) {
             groupReady = false;
             log.warn("Could not read events, retrying: {}", NestedExceptionUtils.getMostSpecificCause(e).toString());
@@ -86,6 +91,22 @@ public class EventConsumer {
                 stream.claim(Events.STREAM, GROUP, GROUP, retryAfter, failed.getId()).forEach(this::process);
             }
         }
+    }
+
+    /**
+     * Makes room for new events: the relay stops sending while the stream is full. Keeps everything
+     * from the oldest event still being retried, or if there is none, from the last one read.
+     * This is the stream's only consumer group. A second one would need its own position respected here.
+     */
+    private void removeHandled() {
+        // Read before the pending list, so an event delivered in between is never removed.
+        RecordId lastRead = stream.groups(Events.STREAM).stream()
+                .filter(group -> group.groupName().equals(GROUP))
+                .map(group -> RecordId.of(group.lastDeliveredId()))
+                .findFirst().orElseThrow();
+        PendingMessages oldest = stream.pending(Events.STREAM, GROUP, Range.unbounded(), 1);
+        RecordId keepFrom = oldest.isEmpty() ? lastRead : oldest.get(0).getId();
+        stream.trim(Events.STREAM, XTrimOptions.trim(TrimOptions.minId(keepFrom).exact()));
     }
 
     private void process(MapRecord<String, String, String> event) {
