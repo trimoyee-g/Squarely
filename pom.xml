@@ -48,7 +48,7 @@
             <dependency>
                 <groupId>com.squarely</groupId>
                 <artifactId>common</artifactId>
-                <version>0.1.0</version>
+                <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.springframework.cloud</groupId>
