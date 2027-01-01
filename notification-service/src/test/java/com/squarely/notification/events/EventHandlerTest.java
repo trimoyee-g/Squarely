@@ -38,7 +38,7 @@ class EventHandlerTest {
     /** Everyone in the split hears about it, payer included — they're a key in the map. */
     @Test
     void expenseAddedNotifiesEveryParticipant() throws Exception {
-        var event = new Events.ExpenseAdded(77L, 5L, "Lunch", "food", new BigDecimal("10.00"), "INR",
+        var event = new Events.ExpenseAdded(77L, 5L, "Lunch", "food", new BigDecimal("10.00"),
                 1L, Map.of(1L, new BigDecimal("5.00"), 2L, new BigDecimal("5.00")), Instant.now());
 
         handle(Events.EXPENSE_ADDED, event);
@@ -48,11 +48,20 @@ class EventHandlerTest {
         verifyNoMoreInteractions(notifications);
     }
 
+    /** Events queued before currency was removed still carry it. */
+    @Test
+    void olderEventWithCurrencyIsStillHandled() throws Exception {
+        handle(Events.PAYMENT_CLAIMED, Map.of("settlementId", 9, "idempotencyKey", "key-1", "fromUserId", 1,
+                "toUserId", 2, "amount", "30.00", "currency", "INR", "claimedAt", "2026-01-10T00:00:00Z"));
+
+        verify(notifications).notify(eq("1-0"), eq(2L), eq("PAYMENT_CLAIMED"), contains("INR 30.00"), eq("SETTLEMENT"), eq(9L));
+    }
+
     /** Only the receiver is asked to confirm — telling the payer to confirm their own payment is noise. */
     @Test
     void paymentClaimedNotifiesOnlyTheReceiver() throws Exception {
         var event = new Events.PaymentClaimed(9L, "key-1", 1L, 2L,
-                new BigDecimal("30.00"), "INR", "UTR123", Instant.now());
+                new BigDecimal("30.00"), "UTR123", Instant.now());
 
         handle(Events.PAYMENT_CLAIMED, event);
 
@@ -87,7 +96,7 @@ class EventHandlerTest {
     void billRemindersGoToBothPeople() throws Exception {
         for (String status : new String[] {"UPCOMING", "DUE", "OVERDUE"}) {
             handle(Events.BILL_REMINDER, new Events.BillReminder(7L, status, 1L, 2L, "Rent",
-                    new BigDecimal("1000.00"), "INR", LocalDate.of(2026, 1, 10)));
+                    new BigDecimal("1000.00"), LocalDate.of(2026, 1, 10)));
         }
 
         for (long userId : new long[] {1L, 2L}) {

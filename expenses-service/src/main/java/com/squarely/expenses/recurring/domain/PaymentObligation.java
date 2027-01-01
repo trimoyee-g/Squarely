@@ -37,9 +37,6 @@ public class PaymentObligation {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
-    @Column(nullable = false, length = 3)
-    private String currency;
-
     @Column(nullable = false)
     private String description;
 
@@ -62,7 +59,6 @@ public class PaymentObligation {
         this.creditorId = rule.getCreditorId();
         this.dueDate = dueDate;
         this.amount = rule.getAmount();
-        this.currency = rule.getCurrency();
         this.description = rule.getDescription();
     }
 

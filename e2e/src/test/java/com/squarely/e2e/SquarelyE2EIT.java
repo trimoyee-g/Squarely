@@ -103,7 +103,7 @@ class SquarelyE2EIT {
 
         System.out.println("== add equally-split expense (Priya pays 3000) ==");
         JsonNode exp = call("/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
-                "description", "Hotel", "category", "TRAVEL", "amount", 3000, "currency", "INR",
+                "description", "Hotel", "category", "TRAVEL", "amount", 3000,
                 "paidBy", priyaId, "splitType", "EQUAL",
                 "participants", Map.of(priyaId, 0, rahulId, 0)), null, 201).body;
         assertEquals(0, new java.math.BigDecimal("1500.00").compareTo(
@@ -123,7 +123,7 @@ class SquarelyE2EIT {
         System.out.println("== settlement create with idempotency ==");
         String idem = UUID.randomUUID().toString();
         Map<String, Object> sbody = Map.of("groupId", gid, "fromUserId", rahulId,
-                "toUserId", priyaId, "amount", 1500, "currency", "INR");
+                "toUserId", priyaId, "amount", 1500);
         long sid1 = call("/settlements", "POST", rahulTok, sbody, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
         long sid2 = call("/settlements", "POST", rahulTok, sbody, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
         assertEquals(sid1, sid2, "idempotency: same settlement on retry");
@@ -153,13 +153,13 @@ class SquarelyE2EIT {
 
         System.out.println("== personal debt (no group) ==");
         JsonNode pd = call("/personal-debts", "POST", rahulTok, Map.of(
-                "debtorId", rahulId, "creditorId", priyaId, "amount", 1000, "currency", "INR"), null, 201).body;
+                "debtorId", rahulId, "creditorId", priyaId, "amount", 1000), null, 201).body;
         assertEquals("PERSONAL_DEBT", pd.get("type").asText());
         assertTrue(pd.get("groupId").isNull(), "personal debt has no group");
 
         System.out.println("== recurring rule + tick ==");
         long ruleId = call("/recurring", "POST", priyaTok, Map.of(
-                "debtorId", rahulId, "creditorId", priyaId, "description", "Flat Rent", "category", "RENT", "amount", 20000, "currency", "INR",
+                "debtorId", rahulId, "creditorId", priyaId, "description", "Flat Rent", "category", "RENT", "amount", 20000,
                 "cadence", "MONTHLY", "firstDueDate", java.time.LocalDate.now().toString()), null, 201).body.get("id").asLong();
         call("/recurring/run", "POST", priyaTok, null, null, 204);
         JsonNode obs = call("/obligations", "GET", priyaTok, null, null, 200).body;

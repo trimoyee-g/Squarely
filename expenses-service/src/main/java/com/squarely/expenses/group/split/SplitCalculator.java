@@ -12,8 +12,7 @@ import java.util.*;
  * rounding drift. Uses the largest-remainder method to spread leftover cents
  * fairly.
  *
- * fixed 2 decimal places (paise/cents). Parameterize by currency only if
- * you ever support 0-dp (JPY) or 3-dp currencies.
+ * Amounts are INR, with 2 decimal places (paise).
  */
 public final class SplitCalculator {
     private SplitCalculator() {

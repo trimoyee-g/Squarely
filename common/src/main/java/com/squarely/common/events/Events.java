@@ -28,7 +28,6 @@ public final class Events {
             String description,
             String category,
             BigDecimal amount,
-            String currency,
             long paidByUserId,
             Map<Long, BigDecimal> splits,   // userId -> owed amount (sums to amount)
             Instant createdAt) {}
@@ -40,7 +39,6 @@ public final class Events {
             long fromUserId,   // payer
             long toUserId,     // receiver who must acknowledge
             BigDecimal amount,
-            String currency,
             String utr,        // optional UPI reference, may be null
             Instant claimedAt) {}
 
@@ -69,6 +67,5 @@ public final class Events {
             long creditorId,
             String description,
             BigDecimal amount,
-            String currency,
             LocalDate dueDate) {}
 }

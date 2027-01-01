@@ -24,23 +24,21 @@ public final class Dtos {
     // --- personal debt ---
     public record CreatePersonalDebtRequest(
             @NotNull Long debtorId, @NotNull Long creditorId,
-            @NotNull @Positive BigDecimal amount,
-            @NotBlank @Size(min = 3, max = 3) String currency) {}
+            @NotNull @Positive BigDecimal amount) {}
 
     // --- settlements ---
     public record CreateSettlementRequest(
             Long groupId,
             @NotNull Long fromUserId,
             @NotNull Long toUserId,
-            @NotNull @Positive BigDecimal amount,
-            @NotBlank @Size(min = 3, max = 3) String currency) {}
+            @NotNull @Positive BigDecimal amount) {}
 
     public record ClaimRequest(String utr) {}
     public record DisputeRequest(@NotBlank String reason) {}
 
     public record SettlementView(
             long id, Long groupId, long fromUserId, long toUserId, BigDecimal amount,
-            String currency, SettlementStatus status, String utr,
+            SettlementStatus status, String utr,
             Long claimedByUserId, Instant claimedAt,
             Long acknowledgedByUserId, Instant acknowledgedAt,
             String disputeReason, Instant disputedAt, Instant createdAt) {}
@@ -48,5 +46,5 @@ public final class Dtos {
     // --- ledger / audit ---
     public record LedgerEntryView(
             long id, Long groupId, long debtorId, long creditorId, BigDecimal amount,
-            String currency, EntryType type, String refType, Long refId, Instant createdAt) {}
+            EntryType type, String refType, Long refId, Instant createdAt) {}
 }

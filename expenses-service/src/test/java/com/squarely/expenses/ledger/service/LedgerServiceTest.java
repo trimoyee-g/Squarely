@@ -41,7 +41,7 @@ class LedgerServiceTest {
     void recordExpenseSkipsPayerOwnShareAndZero() {
         // payer=1 owes nothing; 2 owes 40; 3's share is zero -> only one insert
         var e = new Events.ExpenseAdded(100L, 5L, "Lunch", "food", new BigDecimal("40.00"),
-                "INR", 1L,
+                1L,
                 Map.of(1L, new BigDecimal("0.00"), 2L, new BigDecimal("40.00"), 3L, BigDecimal.ZERO),
                 Instant.now());
 
@@ -53,19 +53,18 @@ class LedgerServiceTest {
 
     @Test
     void createPersonalDebtRejectsSelfDebt() {
-        var req = new CreatePersonalDebtRequest(1L, 1L, new BigDecimal("10.00"), "inr");
+        var req = new CreatePersonalDebtRequest(1L, 1L, new BigDecimal("10.00"));
         var ex = assertThrows(ResponseStatusException.class, () -> service.createPersonalDebt(req, 1L));
         assertEquals(400, ex.getStatusCode().value());
     }
 
     @Test
-    void createPersonalDebtNormalizesCurrencyAndSaves() {
+    void createPersonalDebtSaves() {
         when(ledger.save(any())).thenAnswer(inv -> withId(9L, inv.getArgument(0)));
-        var req = new CreatePersonalDebtRequest(2L, 1L, new BigDecimal("10.00"), "inr");
+        var req = new CreatePersonalDebtRequest(2L, 1L, new BigDecimal("10.00"));
 
         LedgerEntryView v = service.createPersonalDebt(req, 1L);
         assertEquals(9L, v.id());
-        assertEquals("INR", v.currency());
         assertEquals(EntryType.PERSONAL_DEBT, v.type());
     }
 
@@ -78,7 +77,7 @@ class LedgerServiceTest {
 
     @Test
     void reverseRejectsReversingAReversal() {
-        var rev = new LedgerEntry(5L, 1L, 2L, new BigDecimal("10.00"), "INR",
+        var rev = new LedgerEntry(5L, 1L, 2L, new BigDecimal("10.00"),
                 EntryType.REVERSAL, "REVERSAL", 3L);
         when(ledger.findById(1L)).thenReturn(Optional.of(withId(1L, rev)));
         var ex = assertThrows(ResponseStatusException.class, () -> service.reverse(1L, 2L));
@@ -87,7 +86,7 @@ class LedgerServiceTest {
 
     @Test
     void reverseSwapsDebtorAndCreditor() {
-        var orig = new LedgerEntry(5L, 2L, 1L, new BigDecimal("10.00"), "INR",
+        var orig = new LedgerEntry(5L, 2L, 1L, new BigDecimal("10.00"),
                 EntryType.EXPENSE, "EXPENSE", 100L);
         when(ledger.findById(1L)).thenReturn(Optional.of(withId(1L, orig)));
         when(ledger.saveAndFlush(any())).thenAnswer(inv -> withId(2L, inv.getArgument(0)));
@@ -100,7 +99,7 @@ class LedgerServiceTest {
 
     @Test
     void reverseAlreadyReversedMapsToConflict() {
-        var orig = new LedgerEntry(5L, 2L, 1L, new BigDecimal("10.00"), "INR",
+        var orig = new LedgerEntry(5L, 2L, 1L, new BigDecimal("10.00"),
                 EntryType.EXPENSE, "EXPENSE", 100L);
         when(ledger.findById(1L)).thenReturn(Optional.of(withId(1L, orig)));
         when(ledger.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("dup"));

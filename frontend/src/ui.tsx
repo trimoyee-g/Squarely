@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 
-export const money = (n: number, ccy = "INR") =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: ccy }).format(n);
+export const money = (n: number) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(n);
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`rounded-xl border border-white/10 bg-white/5 p-4 ${className}`}>{children}</div>;

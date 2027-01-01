@@ -27,7 +27,7 @@ class BalanceServiceTest {
 
     private static LedgerEntry entry(Long groupId, long debtor, long creditor, String amount) {
         return new LedgerEntry(groupId, debtor, creditor, new BigDecimal(amount),
-                "INR", EntryType.EXPENSE, "EXPENSE", 1L);
+                EntryType.EXPENSE, "EXPENSE", 1L);
     }
 
     @Test

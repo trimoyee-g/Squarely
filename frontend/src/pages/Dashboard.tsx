@@ -46,13 +46,13 @@ export default function Dashboard() {
     const who = (id: number) => displayName(byId, id, user!.id);
     if (n.refType === "EXPENSE" && n.refId != null) {
       const e = expenseById[n.refId];
-      if (e) return `${who(e.paidBy)} added "${e.description}" · ${money(e.amount, e.currency)}`;
+      if (e) return `${who(e.paidBy)} added "${e.description}" · ${money(e.amount)}`;
     }
     if (n.refType === "SETTLEMENT" && n.refId != null) {
       const s = settlementById[n.refId];
       if (s) {
-        if (n.type === "PAYMENT_CLAIMED") return `${who(s.fromUserId)} says they paid you ${money(s.amount, s.currency)} — confirm receipt`;
-        if (n.type === "PAYMENT_ACKNOWLEDGED") return `${who(s.toUserId)} confirmed your ${money(s.amount, s.currency)} payment`;
+        if (n.type === "PAYMENT_CLAIMED") return `${who(s.fromUserId)} says they paid you ${money(s.amount)} — confirm receipt`;
+        if (n.type === "PAYMENT_ACKNOWLEDGED") return `${who(s.toUserId)} confirmed your ${money(s.amount)} payment`;
         if (n.type === "PAYMENT_DISPUTED") return `${who(s.toUserId)} disputed your payment: ${s.disputeReason ?? "no reason given"}`;
       }
     }
@@ -62,7 +62,7 @@ export default function Dashboard() {
   const settle = useMutation({
     mutationFn: (toUserId: number) => {
       const debt = balances.data!.breakdown.find((d) => d.fromUserId === user!.id && d.toUserId === toUserId)!;
-      return api("POST", "/settlements", { groupId: null, fromUserId: user!.id, toUserId, amount: debt.amount, currency: "INR" },
+      return api("POST", "/settlements", { groupId: null, fromUserId: user!.id, toUserId, amount: debt.amount },
         { "Idempotency-Key": crypto.randomUUID() });
     },
     onSuccess: () => { alert("Settlement created — track it in Settlements."); qc.invalidateQueries({ queryKey: ["balances", "me"] }); },

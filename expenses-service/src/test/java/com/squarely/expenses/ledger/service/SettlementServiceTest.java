@@ -42,14 +42,14 @@ class SettlementServiceTest {
 
     /** Settlement from user 1 -> user 2, with a given status and id set. */
     private static Settlement settlement(long id, SettlementStatus status) {
-        Settlement s = new Settlement(5L, 1L, 2L, new BigDecimal("30.00"), "INR", "key-1");
+        Settlement s = new Settlement(5L, 1L, 2L, new BigDecimal("30.00"), "key-1");
         ReflectionTestUtils.setField(s, "id", id);
         s.setStatus(status);
         return s;
     }
 
     private static CreateSettlementRequest req(long from, long to) {
-        return new CreateSettlementRequest(5L, from, to, new BigDecimal("30.00"), "inr");
+        return new CreateSettlementRequest(5L, from, to, new BigDecimal("30.00"));
     }
 
     // --- create ---
@@ -143,7 +143,7 @@ class SettlementServiceTest {
         assertEquals(SettlementStatus.PAYMENT_CLAIMED, v.status());
         assertEquals("UTR123", v.utr());
         assertEquals(1L, v.claimedByUserId());
-        verify(events).publishAfterCommit(eq("payment.claimed"), any());
+        verify(events).saveToOutbox(eq("payment.claimed"), any());
     }
 
     // --- acknowledge ---
@@ -162,7 +162,7 @@ class SettlementServiceTest {
         SettlementView v = service.acknowledge(1L, 2L);
         assertEquals(SettlementStatus.SETTLED, v.status());
         verify(ledger).saveAndFlush(any(LedgerEntry.class));   // settling ledger entry appended
-        verify(events).publishAfterCommit(eq("payment.acknowledged"), any());
+        verify(events).saveToOutbox(eq("payment.acknowledged"), any());
     }
 
     @Test

@@ -102,16 +102,16 @@ public class GroupService {
         Map<Long, BigDecimal> owed = SplitCalculator.compute(req.amount(), req.splitType(), req.participants());
 
         Expense expense = new Expense(groupId, req.description(), req.category(), req.amount(),
-                req.currency().toUpperCase(), req.paidBy(), req.splitType(), userId);
+                req.paidBy(), req.splitType(), userId);
         owed.forEach(expense::addSplit);
         Expense saved = expenses.save(expense);
 
         var added = new Events.ExpenseAdded(
                 saved.getId(), groupId, saved.getDescription(), saved.getCategory(),
-                saved.getAmount(), saved.getCurrency(), saved.getPaidByUserId(),
+                saved.getAmount(), saved.getPaidByUserId(),
                 owed, Instant.now());
         ledger.recordExpense(added);
-        events.publishAfterCommit(Events.EXPENSE_ADDED, added);
+        events.saveToOutbox(Events.EXPENSE_ADDED, added);
 
         return toView(saved, owed);
     }
@@ -167,7 +167,7 @@ public class GroupService {
 
     private ExpenseView toView(Expense e, Map<Long, BigDecimal> splits) {
         return new ExpenseView(e.getId(), e.getGroupId(), e.getDescription(), e.getCategory(),
-                e.getAmount(), e.getCurrency(), e.getPaidByUserId(), e.getSplitType(),
+                e.getAmount(), e.getPaidByUserId(), e.getSplitType(),
                 e.getCreatedBy(), e.getCreatedAt(), splits);
     }
 }

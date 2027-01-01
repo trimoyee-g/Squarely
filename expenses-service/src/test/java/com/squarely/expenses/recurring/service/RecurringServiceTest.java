@@ -50,7 +50,7 @@ class RecurringServiceTest {
 
     private static RecurringRule rule(long id, Cadence cadence, LocalDate nextDue) {
         RecurringRule r = new RecurringRule(9L, 1L, 9L, "Rent", "housing",
-                new BigDecimal("1000.00"), "INR", cadence, null, nextDue);
+                new BigDecimal("1000.00"), cadence, null, nextDue);
         ReflectionTestUtils.setField(r, "id", id);
         return r;
     }
@@ -63,7 +63,7 @@ class RecurringServiceTest {
     }
 
     private static UpdateRecurringRuleRequest update(long debtorId, long creditorId, Cadence cadence, Integer days) {
-        return new UpdateRecurringRuleRequest(debtorId, creditorId, "New", "cat", new BigDecimal("2000.00"), "usd",
+        return new UpdateRecurringRuleRequest(debtorId, creditorId, "New", "cat", new BigDecimal("2000.00"),
                 cadence, days, LocalDate.of(2026, 2, 1));
     }
 
@@ -73,7 +73,7 @@ class RecurringServiceTest {
 
     private Events.BillReminder published() {
         var event = ArgumentCaptor.forClass(Object.class);
-        verify(events).publishAfterCommit(eq(Events.BILL_REMINDER), event.capture());
+        verify(events).saveToOutbox(eq(Events.BILL_REMINDER), event.capture());
         return (Events.BillReminder) event.getValue();
     }
 
@@ -147,7 +147,6 @@ class RecurringServiceTest {
 
         assertEquals("New", r.getDescription());
         assertEquals(Cadence.MONTHLY, r.getCadence());
-        assertEquals("USD", v.currency());
         assertEquals(9L, v.debtorId());
         assertEquals(2L, v.creditorId());
     }

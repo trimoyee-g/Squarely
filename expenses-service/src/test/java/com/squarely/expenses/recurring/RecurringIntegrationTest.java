@@ -79,7 +79,7 @@ class RecurringIntegrationTest {
 
     private Map<String, Object> rent(long debtorId, long creditorId) {
         return new HashMap<>(Map.of("debtorId", debtorId, "creditorId", creditorId, "description", "Rent",
-                "category", "RENT", "amount", "1000.00", "currency", "inr", "cadence", "MONTHLY",
+                "category", "RENT", "amount", "1000.00", "cadence", "MONTHLY",
                 "firstDueDate", today.toString(), "nextDueDate", today.toString()));
     }
 
@@ -102,7 +102,6 @@ class RecurringIntegrationTest {
         JsonNode rule = read(as(10L, withBody(post("/recurring"), rent(11L, 10L))));
 
         assertEquals(10L, rule.get("createdBy").asLong());
-        assertEquals("INR", rule.get("currency").asString());
         for (long userId : new long[] {10L, 11L}) {
             mvc.perform(as(userId, get("/recurring"))).andExpect(jsonPath("$.length()").value(1))
                     .andExpect(jsonPath("$[0].debtorId").value(11))

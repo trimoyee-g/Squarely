@@ -72,7 +72,7 @@ class LedgerIntegrationTest {
     }
 
     private Map<String, Object> settlement(long groupId, long from, long to) {
-        return Map.of("groupId", groupId, "fromUserId", from, "toUserId", to, "amount", "30.00", "currency", "inr");
+        return Map.of("groupId", groupId, "fromUserId", from, "toUserId", to, "amount", "30.00");
     }
 
     @Test
@@ -93,12 +93,20 @@ class LedgerIntegrationTest {
     @Test
     void personalDebtRejectsSelfDebtAndAcceptsValid() throws Exception {
         mvc.perform(as(1L, post("/personal-debts")).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("debtorId", 1, "creditorId", 1, "amount", "10.00", "currency", "inr"))))
+                        .content(body(Map.of("debtorId", 1, "creditorId", 1, "amount", "10.00"))))
                 .andExpect(status().isBadRequest());
         mvc.perform(as(1L, post("/personal-debts")).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00", "currency", "inr"))))
+                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00"))))
+                .andExpect(status().isCreated());
+    }
+
+    /** Browsers with an older copy of the frontend still send it. */
+    @Test
+    void currencyFromOlderClientsIsIgnored() throws Exception {
+        mvc.perform(as(1L, post("/personal-debts")).contentType(MediaType.APPLICATION_JSON)
+                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00", "currency", "INR"))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.currency").value("INR"));
+                .andExpect(jsonPath("$.currency").doesNotExist());
     }
 
     @Test
@@ -126,7 +134,7 @@ class LedgerIntegrationTest {
     void concurrentIdenticalCreatesProduceExactlyOneSettlement() throws Exception {
         long groupId = groupOf(1L, 2L);
         var req = body(Map.of("groupId", groupId, "fromUserId", 1, "toUserId", 2,
-                "amount", "30.00", "currency", "inr"));
+                "amount", "30.00"));
 
         int threads = 8;
         var start = new java.util.concurrent.CountDownLatch(1);
@@ -193,14 +201,14 @@ class LedgerIntegrationTest {
     @Test
     void strangerCannotCreateADebtBetweenTwoOtherPeople() throws Exception {
         mvc.perform(as(3L, post("/personal-debts")).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00", "currency", "inr"))))
+                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00"))))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void onlyTheCreditorCanReverseAnEntry() throws Exception {
         long id = json.readTree(mvc.perform(as(1L, post("/personal-debts")).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00", "currency", "inr"))))
+                        .content(body(Map.of("debtorId", 1, "creditorId", 2, "amount", "10.00"))))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
 
         mvc.perform(as(3L, post("/ledger/" + id + "/reverse"))).andExpect(status().isForbidden());
@@ -221,11 +229,11 @@ class LedgerIntegrationTest {
     void reusingSomeoneElsesIdempotencyKeyDoesNotLeakTheirSettlement() throws Exception {
         mvc.perform(as(1L, post("/settlements")).header("Idempotency-Key", "idem-owned-by-1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("fromUserId", 1, "toUserId", 2, "amount", "30.00", "currency", "inr"))))
+                        .content(body(Map.of("fromUserId", 1, "toUserId", 2, "amount", "30.00"))))
                 .andExpect(status().isCreated());
         mvc.perform(as(3L, post("/settlements")).header("Idempotency-Key", "idem-owned-by-1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body(Map.of("fromUserId", 3, "toUserId", 2, "amount", "5.00", "currency", "inr"))))
+                        .content(body(Map.of("fromUserId", 3, "toUserId", 2, "amount", "5.00"))))
                 .andExpect(status().isConflict());
     }
 
@@ -250,8 +258,8 @@ class LedgerIntegrationTest {
     @Test
     void debtsWithSomeoneWhoLeftTheGroupCanStillBeSettled() throws Exception {
         long groupId = groupOf(1L);
-        ledger.save(new LedgerEntry(groupId, 1L, 4L, new BigDecimal("30.00"), "INR", EntryType.EXPENSE, "EXPENSE", 8801L));
-        ledger.save(new LedgerEntry(groupId, 5L, 1L, new BigDecimal("30.00"), "INR", EntryType.EXPENSE, "EXPENSE", 8802L));
+        ledger.save(new LedgerEntry(groupId, 1L, 4L, new BigDecimal("30.00"), EntryType.EXPENSE, "EXPENSE", 8801L));
+        ledger.save(new LedgerEntry(groupId, 5L, 1L, new BigDecimal("30.00"), EntryType.EXPENSE, "EXPENSE", 8802L));
 
         mvc.perform(as(1L, post("/settlements")).contentType(MediaType.APPLICATION_JSON)
                 .content(body(settlement(groupId, 1L, 4L)))).andExpect(status().isCreated());

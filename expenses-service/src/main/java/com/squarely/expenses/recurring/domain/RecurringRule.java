@@ -39,9 +39,6 @@ public class RecurringRule {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
-    @Column(nullable = false, length = 3)
-    private String currency;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Cadence cadence;
@@ -64,23 +61,22 @@ public class RecurringRule {
     public enum Cadence { WEEKLY, MONTHLY, CUSTOM }
 
     public RecurringRule(Long createdBy, Long debtorId, Long creditorId, String description, String category,
-                         BigDecimal amount, String currency, Cadence cadence, Integer intervalDays,
+                         BigDecimal amount, Cadence cadence, Integer intervalDays,
                          LocalDate firstDueDate) {
         this.createdBy = createdBy;
-        applyUpdate(debtorId, creditorId, description, category, amount, currency, cadence, intervalDays, firstDueDate);
+        applyUpdate(debtorId, creditorId, description, category, amount, cadence, intervalDays, firstDueDate);
     }
 
     /** Edits everything except id/createdBy/active — those are identity/ownership,
      *  not editable fields. Obligations already generated keep their original amounts and people;
      *  this only affects what the next tick generates. */
     public void applyUpdate(Long debtorId, Long creditorId, String description, String category, BigDecimal amount,
-                            String currency, Cadence cadence, Integer intervalDays, LocalDate nextDueDate) {
+                            Cadence cadence, Integer intervalDays, LocalDate nextDueDate) {
         this.debtorId = debtorId;
         this.creditorId = creditorId;
         this.description = description;
         this.category = category;
         this.amount = amount;
-        this.currency = currency;
         this.cadence = cadence;
         this.intervalDays = intervalDays;
         this.nextDueDate = nextDueDate;

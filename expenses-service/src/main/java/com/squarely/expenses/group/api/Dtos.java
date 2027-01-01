@@ -23,7 +23,6 @@ public final class Dtos {
             @NotBlank String description,
             @NotBlank String category,
             @NotNull @Positive BigDecimal amount,
-            @NotBlank @Size(min = 3, max = 3) String currency,
             @NotNull Long paidBy,
             @NotNull SplitType splitType,
             /** userId -> value; meaning depends on splitType (see SplitCalculator). Must all be group members. */
@@ -31,7 +30,7 @@ public final class Dtos {
 
     public record ExpenseView(
             long id, long groupId, String description, String category,
-            BigDecimal amount, String currency, long paidBy,
+            BigDecimal amount, long paidBy,
             SplitType splitType, long createdBy, Instant createdAt,
             Map<Long, BigDecimal> splits) {}
 }

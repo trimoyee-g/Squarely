@@ -133,7 +133,7 @@ export default function Recurring() {
                     {d.label} · {cadenceLabel(r)} · next due {new Date(r.nextDueDate).toLocaleDateString()}
                   </p>
                 </div>
-                <span className={`font-semibold ${d.iOwe ? "text-rose-400" : "text-emerald-400"}`}>{money(r.amount, r.currency)}</span>
+                <span className={`font-semibold ${d.iOwe ? "text-rose-400" : "text-emerald-400"}`}>{money(r.amount)}</span>
                 {mine && (
                   <div className="flex items-center gap-1">
                     <button type="button" onClick={() => setFormState(r)} aria-label="Edit rule"
@@ -178,7 +178,7 @@ export default function Recurring() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-slate-50">{money(o.amount, o.currency)}</span>
+                      <span className="font-semibold text-slate-50">{money(o.amount)}</span>
                       {!settlement && <Badge tone={statusTone[o.status as ObligationStatus]}>{o.status.toLowerCase()}</Badge>}
                       {!settlement && o.status !== "SETTLED" && d.iOwe && (
                         <Button onClick={() => settle.mutate(o)} disabled={settle.isPending}>Settle up</Button>
@@ -259,7 +259,7 @@ function RuleForm({ meId, editing, onDone, onCancel }: {
       const [other] = await api<User[]>("GET", `/auth/internal/users/by-username?usernames=${encodeURIComponent(handle)}`);
       if (!other) throw new Error(`No user "${handle}"`);
       const body = {
-        description, category, amount: Number(amount), currency: "INR",
+        description, category, amount: Number(amount),
         cadence, intervalDays: cadence === "CUSTOM" ? Number(intervalDays) : null,
         debtorId: direction === "owed_to_me" ? other.id : meId,
         creditorId: direction === "owed_to_me" ? meId : other.id,

@@ -105,7 +105,7 @@ export default function (data) {
   // that is what makes these the "same request" rather than DUPES different ones.
   const res = post(
     `${EXPENSES}/settlements`,
-    { groupId: null, fromUserId: payer.id, toUserId: receiver.id, amount: 12.34, currency: 'INR' },
+    { groupId: null, fromUserId: payer.id, toUserId: receiver.id, amount: 12.34 },
     payer.token,
     { 'Idempotency-Key': `dedup-${data.stamp}-${keyIndex}` }
   );

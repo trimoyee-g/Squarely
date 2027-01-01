@@ -19,7 +19,7 @@ public class EventPublisher {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void publishAfterCommit(String type, Object event) {
+    public void saveToOutbox(String type, Object event) {
         db.sql("insert into outbox (type, payload) values (?, ?)")
                 .params(type, json.writeValueAsString(event))
                 .update();

@@ -82,7 +82,7 @@ public final class SmokeTest {
 
         System.out.println("== add equally-split expense (Priya pays 3000, split with Rahul) ==");
         JsonNode exp = call("/groups/" + gid + "/expenses", "POST", priyaTok, Map.of(
-                "description", "Hotel", "category", "TRAVEL", "amount", 3000, "currency", "INR",
+                "description", "Hotel", "category", "TRAVEL", "amount", 3000,
                 "paidBy", priyaId, "splitType", "EQUAL",
                 "participants", Map.of(priyaId, 0, rahulId, 0)), null, 201).body;
         var rahulOwes = exp.get("splits").get(String.valueOf(rahulId)).decimalValue();
@@ -102,7 +102,7 @@ public final class SmokeTest {
 
         System.out.println("== settlement create with idempotency (Rahul pays Priya 1500) ==");
         String idem = UUID.randomUUID().toString();
-        Map<String, Object> body = Map.of("groupId", gid, "fromUserId", rahulId, "toUserId", priyaId, "amount", 1500, "currency", "INR");
+        Map<String, Object> body = Map.of("groupId", gid, "fromUserId", rahulId, "toUserId", priyaId, "amount", 1500);
         long sid1 = call("/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
         long sid2 = call("/settlements", "POST", rahulTok, body, Map.of("Idempotency-Key", idem), 201).body.get("id").asLong();
         check("idempotency: same settlement on retry", sid1 == sid2, "id=" + sid1);
@@ -138,12 +138,12 @@ public final class SmokeTest {
 
         System.out.println("== personal debt (no group) ==");
         JsonNode pd = call("/personal-debts", "POST", rahulTok, Map.of(
-                "debtorId", rahulId, "creditorId", priyaId, "amount", 1000, "currency", "INR"), null, 201).body;
+                "debtorId", rahulId, "creditorId", priyaId, "amount", 1000), null, 201).body;
         check("personal debt recorded", "PERSONAL_DEBT".equals(pd.get("type").asText()) && pd.get("groupId").isNull(), "");
 
         System.out.println("== recurring rule + tick ==");
         JsonNode rule = call("/recurring", "POST", priyaTok, Map.of(
-                "debtorId", rahulId, "creditorId", priyaId, "description", "Flat Rent", "category", "RENT", "amount", 20000, "currency", "INR",
+                "debtorId", rahulId, "creditorId", priyaId, "description", "Flat Rent", "category", "RENT", "amount", 20000,
                 "cadence", "MONTHLY", "firstDueDate", LocalDate.now().toString()), null, 201).body;
         call("/recurring/run", "POST", priyaTok, null, null, 204);
         JsonNode obs = call("/obligations", "GET", priyaTok, null, null, 200).body;

@@ -58,7 +58,7 @@ export default function GroupDetail() {
   const settle = useMutation({
     mutationFn: (to: number) => {
       const debt = balances.data!.simplified.find((d) => d.fromUserId === user!.id && d.toUserId === to)!;
-      return api("POST", "/settlements", { groupId: gid, fromUserId: user!.id, toUserId: to, amount: debt.amount, currency: "INR" },
+      return api("POST", "/settlements", { groupId: gid, fromUserId: user!.id, toUserId: to, amount: debt.amount },
         { "Idempotency-Key": crypto.randomUUID() });
     },
     onSuccess: () => { alert("Settlement created — track it in Settlements."); refetchAll(); },
@@ -125,7 +125,7 @@ export default function GroupDetail() {
                           Paid by {displayName(byId, e.paidBy, user!.id)} · {e.splitType.toLowerCase()}
                         </p>
                       </div>
-                      <span className="font-semibold text-slate-50">{money(e.amount, e.currency)}</span>
+                      <span className="font-semibold text-slate-50">{money(e.amount)}</span>
                     </li>
                   );
                 })}
@@ -200,7 +200,7 @@ function AddExpense({ gid, members, meId, byId, onAdded }: {
       const participants: Record<number, number> = {};
       chosen.forEach((m) => { participants[m.userId] = splitType === "EQUAL" ? 0 : Number(values[m.userId] || 0); });
       return api("POST", `/groups/${gid}/expenses`, {
-        description, category, amount: Number(amount), currency: "INR",
+        description, category, amount: Number(amount),
         paidBy, splitType, participants,
       });
     },

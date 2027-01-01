@@ -73,7 +73,7 @@ class GroupServiceTest {
     /** An expense with its splits already attached, as listExpenses/getExpense read them back. */
     private static Expense expenseWithId(long id, long groupId) {
         Expense e = new Expense(groupId, "Lunch", "food", new BigDecimal("10.00"),
-                "INR", 1L, SplitType.EQUAL, 1L);
+                1L, SplitType.EQUAL, 1L);
         ReflectionTestUtils.setField(e, "id", id);
         e.addSplit(1L, new BigDecimal("5.00"));
         e.addSplit(2L, new BigDecimal("5.00"));
@@ -128,7 +128,7 @@ class GroupServiceTest {
         when(members.findByGroupId(5L)).thenReturn(twoMembers(5L));   // u1, u2 only
 
         var req = new CreateExpenseRequest("Lunch", "food", new BigDecimal("10.00"),
-                "inr", 1L, SplitType.EQUAL, Map.of(1L, BigDecimal.ZERO, 99L, BigDecimal.ZERO));
+                1L, SplitType.EQUAL, Map.of(1L, BigDecimal.ZERO, 99L, BigDecimal.ZERO));
         assertThrows(ResponseStatusException.class, () -> service.addExpense(1L, 5L, req));
     }
 
@@ -143,16 +143,15 @@ class GroupServiceTest {
         });
 
         var req = new CreateExpenseRequest("Lunch", "food", new BigDecimal("10.00"),
-                "inr", 1L, SplitType.EQUAL, Map.of(1L, BigDecimal.ZERO, 2L, BigDecimal.ZERO));
+                1L, SplitType.EQUAL, Map.of(1L, BigDecimal.ZERO, 2L, BigDecimal.ZERO));
         ExpenseView v = service.addExpense(1L, 5L, req);
 
         assertEquals(77L, v.id());
-        assertEquals("INR", v.currency());   // normalized to upper-case
         assertEquals(1L, v.paidBy());
         // splits are keyed by user id and sum back to the total
         assertEquals(Map.of(1L, new BigDecimal("5.00"), 2L, new BigDecimal("5.00")), v.splits());
         verify(ledger).recordExpense(any());
-        verify(events).publishAfterCommit(eq(Events.EXPENSE_ADDED), any());
+        verify(events).saveToOutbox(eq(Events.EXPENSE_ADDED), any());
     }
 
     @Test

@@ -36,15 +36,15 @@ public class EventHandler {
     }
 
     private void onExpenseAdded(String eventId, Events.ExpenseAdded e) {
-        String msg = "New expense '%s': %s %s".formatted(e.description(), e.currency(), e.amount());
+        String msg = "New expense '%s': INR %s".formatted(e.description(), e.amount());
         // Everyone involved in the split, including the payer.
         e.splits().keySet().forEach(userId ->
                 notifications.notify(eventId, userId, "EXPENSE_ADDED", msg, "EXPENSE", e.expenseId()));
     }
 
     private void onPaymentClaimed(String eventId, Events.PaymentClaimed e) {
-        String msg = "Payment of %s %s claimed — please confirm you received it."
-                .formatted(e.currency(), e.amount());
+        String msg = "Payment of INR %s claimed — please confirm you received it."
+                .formatted(e.amount());
         notifications.notify(eventId, e.toUserId(), "PAYMENT_CLAIMED", msg, "SETTLEMENT", e.settlementId());
     }
 
@@ -59,7 +59,7 @@ public class EventHandler {
     }
 
     private void onBillReminder(String eventId, Events.BillReminder e) {
-        String bill = "%s (%s %s)".formatted(e.description(), e.currency(), e.amount());
+        String bill = "%s (INR %s)".formatted(e.description(), e.amount());
         String msg = switch (e.status()) {
             case "UPCOMING" -> "Upcoming: %s due %s".formatted(bill, e.dueDate());
             case "DUE" -> "Due today: " + bill;

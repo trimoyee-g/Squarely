@@ -92,7 +92,7 @@ class NotificationIntegrationTest {
     private Events.ExpenseAdded expense(long id, long... userIds) {
         var splits = java.util.Arrays.stream(userIds).boxed()
                 .collect(java.util.stream.Collectors.toMap(u -> u, u -> new BigDecimal("10.00")));
-        return new Events.ExpenseAdded(id, 5L, "Pizza", "food", new BigDecimal("20.00"), "INR",
+        return new Events.ExpenseAdded(id, 5L, "Pizza", "food", new BigDecimal("20.00"),
                 userIds[0], splits, Instant.now());
     }
 

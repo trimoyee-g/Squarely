@@ -38,7 +38,7 @@ export default function Settlements() {
                     {displayName(byId, s.fromUserId, user!.id)} <span className="text-slate-500">→</span> {displayName(byId, s.toUserId, user!.id)}
                   </span>
                 </div>
-                <span className="font-semibold text-slate-50">{money(s.amount, s.currency)}</span>
+                <span className="font-semibold text-slate-50">{money(s.amount)}</span>
               </div>
 
               <div className="mb-3">

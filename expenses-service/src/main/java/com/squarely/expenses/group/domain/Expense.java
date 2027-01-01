@@ -32,9 +32,6 @@ public class Expense {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
-    @Column(nullable = false, length = 3)
-    private String currency;
-
     @Column(name = "paid_by_user_id", nullable = false)
     private Long paidByUserId;
 
@@ -56,12 +53,11 @@ public class Expense {
     private List<ExpenseSplit> splits = new ArrayList<>();
 
     public Expense(Long groupId, String description, String category, BigDecimal amount,
-                   String currency, Long paidByUserId, SplitType splitType, Long createdBy) {
+                   Long paidByUserId, SplitType splitType, Long createdBy) {
         this.groupId = groupId;
         this.description = description;
         this.category = category;
         this.amount = amount;
-        this.currency = currency;
         this.paidByUserId = paidByUserId;
         this.splitType = splitType;
         this.createdBy = createdBy;

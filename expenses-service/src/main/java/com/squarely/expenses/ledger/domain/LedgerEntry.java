@@ -37,9 +37,6 @@ public class LedgerEntry {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;          // always positive
 
-    @Column(nullable = false, length = 3)
-    private String currency;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private EntryType type;
@@ -57,12 +54,11 @@ public class LedgerEntry {
     public enum EntryType { EXPENSE, SETTLEMENT, PERSONAL_DEBT, REVERSAL }
 
     public LedgerEntry(Long groupId, Long debtorId, Long creditorId, BigDecimal amount,
-                       String currency, EntryType type, String refType, Long refId) {
+                       EntryType type, String refType, Long refId) {
         this.groupId = groupId;
         this.debtorId = debtorId;
         this.creditorId = creditorId;
         this.amount = amount;
-        this.currency = currency;
         this.type = type;
         this.refType = refType;
         this.refId = refId;

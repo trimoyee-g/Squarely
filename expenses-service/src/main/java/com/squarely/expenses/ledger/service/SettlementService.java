@@ -69,7 +69,7 @@ public class SettlementService {
         try {
             Settlement s = settlements.saveAndFlush(new Settlement(
                     req.groupId(), req.fromUserId(), req.toUserId(),
-                    req.amount(), req.currency().toUpperCase(), idempotencyKey));
+                    req.amount(), idempotencyKey));
             return toView(s);
         } catch (DataIntegrityViolationException race) {
             // Concurrent create with the same key — the other guy won; hand back his row.
@@ -94,9 +94,9 @@ public class SettlementService {
         s.setClaimedAt(Instant.now());
         if (utr != null && !utr.isBlank()) s.setUtr(utr);
         settlements.save(s);
-        events.publishAfterCommit(Events.PAYMENT_CLAIMED, new Events.PaymentClaimed(
+        events.saveToOutbox(Events.PAYMENT_CLAIMED, new Events.PaymentClaimed(
                 s.getId(), s.getIdempotencyKey(), s.getFromUserId(), s.getToUserId(),
-                s.getAmount(), s.getCurrency(), s.getUtr(), s.getClaimedAt()));
+                s.getAmount(), s.getUtr(), s.getClaimedAt()));
         return toView(s);
     }
 
@@ -113,12 +113,12 @@ public class SettlementService {
         // Unique ref constraint makes this write idempotent even under retry.
         try {
             ledger.saveAndFlush(new LedgerEntry(s.getGroupId(), s.getToUserId(), s.getFromUserId(),
-                    s.getAmount(), s.getCurrency(), EntryType.SETTLEMENT, "SETTLEMENT", s.getId()));
+                    s.getAmount(), EntryType.SETTLEMENT, "SETTLEMENT", s.getId()));
         } catch (DataIntegrityViolationException dup) {
             // Ledger entry for this settlement already exists — no double credit.
         }
 
-        events.publishAfterCommit(Events.PAYMENT_ACKNOWLEDGED, new Events.PaymentAcknowledged(
+        events.saveToOutbox(Events.PAYMENT_ACKNOWLEDGED, new Events.PaymentAcknowledged(
                 s.getId(), s.getFromUserId(), s.getToUserId(), actingUserId, s.getAcknowledgedAt()));
         return toView(s);
     }
@@ -131,7 +131,7 @@ public class SettlementService {
         s.setDisputeReason(reason);
         s.setDisputedAt(Instant.now());
         settlements.save(s);
-        events.publishAfterCommit(Events.PAYMENT_DISPUTED, new Events.PaymentDisputed(
+        events.saveToOutbox(Events.PAYMENT_DISPUTED, new Events.PaymentDisputed(
                 s.getId(), s.getFromUserId(), s.getToUserId(), actingUserId, reason, s.getDisputedAt()));
         return toView(s);
     }
@@ -170,7 +170,7 @@ public class SettlementService {
 
     private SettlementView toView(Settlement s) {
         return new SettlementView(s.getId(), s.getGroupId(), s.getFromUserId(), s.getToUserId(),
-                s.getAmount(), s.getCurrency(), s.getStatus(), s.getUtr(),
+                s.getAmount(), s.getStatus(), s.getUtr(),
                 s.getClaimedByUserId(), s.getClaimedAt(),
                 s.getAcknowledgedByUserId(), s.getAcknowledgedAt(),
                 s.getDisputeReason(), s.getDisputedAt(), s.getCreatedAt());

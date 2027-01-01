@@ -37,9 +37,6 @@ public class Settlement {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
-    @Column(nullable = false, length = 3)
-    private String currency;
-
     @Enumerated(EnumType.STRING)
     @Setter
     @Column(nullable = false)
@@ -74,12 +71,11 @@ public class Settlement {
     private Instant createdAt = Instant.now();
 
     public Settlement(Long groupId, Long fromUserId, Long toUserId, BigDecimal amount,
-                      String currency, String idempotencyKey) {
+                      String idempotencyKey) {
         this.groupId = groupId;
         this.fromUserId = fromUserId;
         this.toUserId = toUserId;
         this.amount = amount;
-        this.currency = currency;
         this.idempotencyKey = idempotencyKey;
     }
 }

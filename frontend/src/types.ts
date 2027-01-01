@@ -7,7 +7,7 @@ export interface Member { userId: number; role: "OWNER" | "MEMBER"; joinedAt: st
 
 export interface Expense {
   id: number; groupId: number; description: string; category: string;
-  amount: number; currency: string; paidBy: number; splitType: SplitType;
+  amount: number; paidBy: number; splitType: SplitType;
   createdBy: number; createdAt: string; splits: Record<string, number>;
 }
 
@@ -21,7 +21,7 @@ export interface UserBalances {
 
 export interface Settlement {
   id: number; groupId: number | null; fromUserId: number; toUserId: number;
-  amount: number; currency: string; status: SettlementStatus; utr: string | null;
+  amount: number; status: SettlementStatus; utr: string | null;
   claimedByUserId: number | null; claimedAt: string | null;
   acknowledgedByUserId: number | null; acknowledgedAt: string | null;
   disputeReason: string | null; disputedAt: string | null; createdAt: string;
@@ -37,11 +37,11 @@ export type ObligationStatus = "UPCOMING" | "DUE" | "OVERDUE" | "SETTLED";
 
 export interface RecurringRule {
   id: number; createdBy: number; debtorId: number; creditorId: number; description: string; category: string;
-  amount: number; currency: string; cadence: Cadence; intervalDays: number | null;
+  amount: number; cadence: Cadence; intervalDays: number | null;
   nextDueDate: string; active: boolean;
 }
 
 export interface PaymentObligation {
   id: number; recurringRuleId: number; debtorId: number; creditorId: number; dueDate: string; amount: number;
-  currency: string; description: string; status: ObligationStatus; settlementId: number | null;
+  description: string; status: ObligationStatus; settlementId: number | null;
 }

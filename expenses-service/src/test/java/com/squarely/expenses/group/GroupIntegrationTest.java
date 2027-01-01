@@ -138,12 +138,11 @@ class GroupIntegrationTest {
                 .andExpect(status().isCreated());
 
         var expense = Map.of("description", "Pizza", "category", "food", "amount", "10.00",
-                "currency", "inr", "paidBy", 1, "splitType", "EQUAL",
+                "paidBy", 1, "splitType", "EQUAL",
                 "participants", Map.of(1, 0, 2, 0));
         mvc.perform(as(1L, post("/groups/" + groupId + "/expenses")).contentType(MediaType.APPLICATION_JSON)
                         .content(body(expense)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.currency").value("INR"))
                 .andExpect(jsonPath("$.paidBy").value(1))
                 .andExpect(jsonPath("$.splits.1").value(5.00))
                 .andExpect(jsonPath("$.splits.2").value(5.00));
@@ -165,14 +164,14 @@ class GroupIntegrationTest {
     @Test
     void eventIsPublishedOnlyOnceTheTransactionCommits() {
         transaction.executeWithoutResult(tx -> {
-            events.publishAfterCommit("rolled.back", Map.of());
+            events.saveToOutbox("rolled.back", Map.of());
             tx.setRollbackOnly();
         });
         relay.sendPending();
         assertEquals(List.of(), streamed());
 
         transaction.executeWithoutResult(tx -> {
-            events.publishAfterCommit("committed", Map.of());
+            events.saveToOutbox("committed", Map.of());
             CompletableFuture.runAsync(relay::sendPending).join();
             assertEquals(List.of(), streamed());
         });
@@ -183,7 +182,7 @@ class GroupIntegrationTest {
 
     @Test
     void eventSentAgainAfterACrashKeepsItsId() {
-        transaction.executeWithoutResult(tx -> events.publishAfterCommit("crashed", Map.of()));
+        transaction.executeWithoutResult(tx -> events.saveToOutbox("crashed", Map.of()));
 
         // Redis has the event, but the delete never commits: the same state a crash leaves behind.
         transaction.executeWithoutResult(tx -> {
@@ -200,7 +199,7 @@ class GroupIntegrationTest {
 
     @Test
     void twoRelaysDoNotSendTheSameEvent() {
-        transaction.executeWithoutResult(tx -> events.publishAfterCommit("shared", Map.of()));
+        transaction.executeWithoutResult(tx -> events.saveToOutbox("shared", Map.of()));
 
         transaction.executeWithoutResult(tx -> {
             relay.sendPending();
@@ -213,7 +212,7 @@ class GroupIntegrationTest {
     @Test
     void aBacklogLargerThanOneBatchIsSentInOrder() {
         transaction.executeWithoutResult(tx -> {
-            for (int i = 0; i < 250; i++) events.publishAfterCommit("event-" + i, Map.of());
+            for (int i = 0; i < 250; i++) events.saveToOutbox("event-" + i, Map.of());
         });
 
         relay.sendPending();
@@ -225,7 +224,7 @@ class GroupIntegrationTest {
     @Test
     void eventsWaitInTheOutboxWhileTheStreamIsFull() {
         transaction.executeWithoutResult(tx -> {
-            for (int i = 0; i < 450; i++) events.publishAfterCommit("event-" + i, Map.of());
+            for (int i = 0; i < 450; i++) events.saveToOutbox("event-" + i, Map.of());
         });
 
         relay.sendPending();
@@ -243,7 +242,7 @@ class GroupIntegrationTest {
     void expenseWithNonMemberParticipantIsForbidden() throws Exception {
         long groupId = createGroupAs(1L, "Solo");
         var expense = Map.of("description", "X", "category", "food", "amount", "10.00",
-                "currency", "inr", "paidBy", 1, "splitType", "EQUAL",
+                "paidBy", 1, "splitType", "EQUAL",
                 "participants", Map.of(1, 0, 99, 0));   // 99 is not a member
         mvc.perform(as(1L, post("/groups/" + groupId + "/expenses")).contentType(MediaType.APPLICATION_JSON)
                         .content(body(expense)))
@@ -261,7 +260,7 @@ class GroupIntegrationTest {
     private MockHttpServletRequestBuilder addTenRupeePizza(long groupId) throws Exception {
         return as(1L, post("/groups/" + groupId + "/expenses")).contentType(MediaType.APPLICATION_JSON)
                 .content(body(Map.of("description", "Pizza", "category", "food", "amount", "10.00",
-                        "currency", "inr", "paidBy", 1, "splitType", "EQUAL",
+                        "paidBy", 1, "splitType", "EQUAL",
                         "participants", Map.of(1, 0, 2, 0))));
     }
 

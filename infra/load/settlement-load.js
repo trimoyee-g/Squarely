@@ -124,7 +124,6 @@ export default function (data) {
       fromUserId: payer.id,
       toUserId: receiver.id,
       amount: 12.34,
-      currency: 'INR',
     },
     payer.token,
     { 'Idempotency-Key': key }

@@ -51,7 +51,7 @@ public class RecurringService {
     public RuleView createRule(long userId, CreateRecurringRuleRequest req) {
         requireValid(userId, req.debtorId(), req.creditorId(), req.cadence(), req.intervalDays());
         return RuleView.of(rules.save(new RecurringRule(userId, req.debtorId(), req.creditorId(),
-                req.description(), req.category(), req.amount(), req.currency().toUpperCase(),
+                req.description(), req.category(), req.amount(),
                 req.cadence(), req.intervalDays(), req.firstDueDate())));
     }
 
@@ -60,7 +60,7 @@ public class RecurringService {
         RecurringRule rule = loadOwned(ruleId, userId, "Only the creator can edit this rule");
         requireValid(userId, req.debtorId(), req.creditorId(), req.cadence(), req.intervalDays());
         rule.applyUpdate(req.debtorId(), req.creditorId(), req.description(), req.category(), req.amount(),
-                req.currency().toUpperCase(), req.cadence(), req.intervalDays(), req.nextDueDate());
+                req.cadence(), req.intervalDays(), req.nextDueDate());
         return RuleView.of(rule);
     }
 
@@ -91,9 +91,9 @@ public class RecurringService {
         }
         if (bill.getSettlementId() != null) return settlements.get(bill.getSettlementId(), userId);
 
-        ledger.recordBill(bill.getId(), bill.getDebtorId(), bill.getCreditorId(), bill.getAmount(), bill.getCurrency());
+        ledger.recordBill(bill.getId(), bill.getDebtorId(), bill.getCreditorId(), bill.getAmount());
         SettlementView settlement = settlements.create(new CreateSettlementRequest(null, bill.getDebtorId(),
-                bill.getCreditorId(), bill.getAmount(), bill.getCurrency()), userId, null);
+                bill.getCreditorId(), bill.getAmount()), userId, null);
         bill.settleWith(settlement.id());
         return settlement;
     }
@@ -129,9 +129,9 @@ public class RecurringService {
     }
 
     private void remind(PaymentObligation bill) {
-        events.publishAfterCommit(Events.BILL_REMINDER, new Events.BillReminder(bill.getId(), bill.getStatus().name(),
+        events.saveToOutbox(Events.BILL_REMINDER, new Events.BillReminder(bill.getId(), bill.getStatus().name(),
                 bill.getDebtorId(), bill.getCreditorId(), bill.getDescription(), bill.getAmount(),
-                bill.getCurrency(), bill.getDueDate()));
+                bill.getDueDate()));
     }
 
     private RecurringRule loadOwned(long ruleId, long userId, String message) {

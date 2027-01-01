@@ -30,13 +30,13 @@ public class LedgerService {
         e.splits().forEach((userId, owed) -> {
             if (userId.equals(e.paidByUserId()) || owed.signum() == 0) return;
             ledger.save(new LedgerEntry(e.groupId(), userId, e.paidByUserId(),
-                    owed, e.currency(), EntryType.EXPENSE, "EXPENSE", e.expenseId()));
+                    owed, EntryType.EXPENSE, "EXPENSE", e.expenseId()));
         });
     }
 
     @Transactional
-    public void recordBill(long billId, long debtorId, long creditorId, BigDecimal amount, String currency) {
-        ledger.save(new LedgerEntry(null, debtorId, creditorId, amount, currency,
+    public void recordBill(long billId, long debtorId, long creditorId, BigDecimal amount) {
+        ledger.save(new LedgerEntry(null, debtorId, creditorId, amount,
                 EntryType.PERSONAL_DEBT, "OBLIGATION", billId));
     }
 
@@ -49,7 +49,7 @@ public class LedgerService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not a party to this debt");
         }
         LedgerEntry saved = ledger.save(new LedgerEntry(null, req.debtorId(), req.creditorId(),
-                req.amount(), req.currency().toUpperCase(), EntryType.PERSONAL_DEBT, "MANUAL", null));
+                req.amount(), EntryType.PERSONAL_DEBT, "MANUAL", null));
         return toView(saved);
     }
 
@@ -67,7 +67,7 @@ public class LedgerService {
         try {
             LedgerEntry rev = ledger.saveAndFlush(new LedgerEntry(
                     orig.getGroupId(), orig.getCreditorId(), orig.getDebtorId(), orig.getAmount(),
-                    orig.getCurrency(), EntryType.REVERSAL, "REVERSAL", orig.getId()));
+                    EntryType.REVERSAL, "REVERSAL", orig.getId()));
             return toView(rev);
         } catch (DataIntegrityViolationException dup) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Entry already reversed");
@@ -81,6 +81,6 @@ public class LedgerService {
 
     static LedgerEntryView toView(LedgerEntry e) {
         return new LedgerEntryView(e.getId(), e.getGroupId(), e.getDebtorId(), e.getCreditorId(),
-                e.getAmount(), e.getCurrency(), e.getType(), e.getRefType(), e.getRefId(), e.getCreatedAt());
+                e.getAmount(), e.getType(), e.getRefType(), e.getRefId(), e.getCreatedAt());
     }
 }

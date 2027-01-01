@@ -18,7 +18,6 @@ public final class Dtos {
             @NotBlank String description,
             @NotBlank String category,
             @NotNull @Positive BigDecimal amount,
-            @NotBlank @Size(min = 3, max = 3) String currency,
             @NotNull Cadence cadence,
             Integer intervalDays,                 // required only for CUSTOM
             @NotNull @FutureOrPresent LocalDate firstDueDate) {}
@@ -31,28 +30,27 @@ public final class Dtos {
             @NotBlank String description,
             @NotBlank String category,
             @NotNull @Positive BigDecimal amount,
-            @NotBlank @Size(min = 3, max = 3) String currency,
             @NotNull Cadence cadence,
             Integer intervalDays,
             @NotNull LocalDate nextDueDate) {}
 
     public record RuleView(long id, long createdBy, long debtorId, long creditorId, String description, String category,
-                           BigDecimal amount, String currency, Cadence cadence, Integer intervalDays,
+                           BigDecimal amount, Cadence cadence, Integer intervalDays,
                            LocalDate nextDueDate, boolean active) {
 
         public static RuleView of(RecurringRule r) {
             return new RuleView(r.getId(), r.getCreatedBy(), r.getDebtorId(), r.getCreditorId(), r.getDescription(), r.getCategory(),
-                    r.getAmount(), r.getCurrency(), r.getCadence(), r.getIntervalDays(),
+                    r.getAmount(), r.getCadence(), r.getIntervalDays(),
                     r.getNextDueDate(), r.isActive());
         }
     }
 
     public record ObligationView(long id, long recurringRuleId, long debtorId, long creditorId, LocalDate dueDate, BigDecimal amount,
-                                 String currency, String description, Status status, Long settlementId) {
+                                 String description, Status status, Long settlementId) {
 
         public static ObligationView of(PaymentObligation o) {
             return new ObligationView(o.getId(), o.getRecurringRuleId(), o.getDebtorId(), o.getCreditorId(), o.getDueDate(), o.getAmount(),
-                    o.getCurrency(), o.getDescription(), o.getStatus(), o.getSettlementId());
+                    o.getDescription(), o.getStatus(), o.getSettlementId());
         }
     }
 }
